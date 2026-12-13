@@ -2028,7 +2028,8 @@
 
 Gerado pelo app Di\xE1rio (100% local). Cole/aponte esta pasta para o Claude Code, Claude, Gemini ou outro.
 
-- \`estado.json\` (schema diario.v1): fonte da verdade. humores, grupos, atividades, escalas, entradas, eventos.
+- \`estado.json\` (schema diario.v1): fonte da verdade. humores, grupos, atividades (arquivadas t\xEAm arquivada: true), escalas, entradas, metas, dias importantes, eventos.
+- \`midia/\`: fotos (.jpg) e notas de voz (.webm) citadas nas entradas (campos fotos e audios).
 - \`entradas/AAAA-MM-DD_HHMM.md\`: uma entrada por arquivo, formato da se\xE7\xE3o 7.3 do plano. Chave \xFAnica = data+hora.
 - \`entradas.csv\`: mesmo layout do CSV do Daylio (full_date,date,weekday,time,mood,activities,scales,note_title,note).
 - Humor: rad=5, good=4, meh=3, bad=2, awful=1.
