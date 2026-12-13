@@ -1435,6 +1435,8 @@
       ],
       escalas: [{ id: "s_energia", nome: "Energia", min: 1, max: 10 }],
       entradas: [],
+      metas: [],
+      // {id, atividade, periodo:'dia'|'semana', vezes}
       eventos: [],
       // linha do tempo de outros apps (WorkoutPro etc.), ver integracoes.md
       modelos: [{ id: "m1", nome: "Gratid\xE3o", texto: "Hoje sou grato por:\n1. \n2. \n3. " }, { id: "m2", nome: "Reflex\xE3o da noite", texto: "O que aconteceu hoje:\nComo me senti:\nO que aprendi:" }],
@@ -1621,6 +1623,9 @@
     const ja = new Set(est2.entradas.map(chave));
     for (const g of obj.grupos) if (!est2.grupos.some((x) => x.id === g.id)) est2.grupos.push(g);
     for (const e of obj.entradas) if (!ja.has(chave(e))) est2.entradas.push(e);
+    est2.metas || (est2.metas = []);
+    const mt = new Set(est2.metas.map((x) => x.id));
+    for (const m of obj.metas || []) if (!mt.has(m.id)) est2.metas.push(m);
     const ev = new Set(est2.eventos.map((x) => x.id));
     for (const e of obj.eventos || []) if (!ev.has(e.id)) est2.eventos.push(e);
     return est2;
@@ -1635,6 +1640,119 @@
     }
     return n;
   }
+
+  // src/js/extra.js
+  var nota = (est2, id) => est2.humores.find((h2) => h2.id === id)?.nota ?? 3;
+  var media = (v) => v.reduce((a, b) => a + b, 0) / v.length;
+  var addDias = (d, n) => hoje(new Date((/* @__PURE__ */ new Date(d + "T12:00:00")).getTime() + n * 864e5));
+  var inicioSemana = (d) => addDias(d, -((diaSemana(d) + 6) % 7));
+  var moverMes = (ym, n) => {
+    const [y, m] = ym.split("-").map(Number);
+    return hoje(new Date(y, m - 1 + n, 1)).slice(0, 7);
+  };
+  var ultimoDia = (ym) => {
+    const [y, m] = ym.split("-").map(Number);
+    return hoje(new Date(y, m, 0));
+  };
+  var mediasPorDia = (est2, es) => {
+    var _a;
+    const p = {};
+    for (const e of es) (p[_a = e.data] || (p[_a] = [])).push(nota(est2, e.humor));
+    return Object.fromEntries(Object.entries(p).map(([d, v]) => [d, media(v)]));
+  };
+  var diasDe = (est2, at) => new Set(est2.entradas.filter((e) => e.atividades.includes(at)).map((e) => e.data));
+  var semanaCheia = (ds, ini, vezes) => {
+    let c = 0;
+    for (let i = 0; i < 7; i++) if (ds.has(addDias(ini, i))) c++;
+    return c >= vezes;
+  };
+  function progressoMeta(est2, meta, ref = hoje()) {
+    const ds = diasDe(est2, meta.atividade);
+    if (meta.periodo === "dia") return { feito: +ds.has(ref), alvo: 1, ok: ds.has(ref) };
+    const ini = inicioSemana(ref);
+    let n = 0;
+    for (let i = 0; i < 7; i++) if (ds.has(addDias(ini, i))) n++;
+    return { feito: n, alvo: meta.vezes, ok: n >= meta.vezes };
+  }
+  function sequenciaMeta(est2, meta, ref = hoje()) {
+    const ds = diasDe(est2, meta.atividade);
+    let n = 0;
+    if (meta.periodo === "dia") {
+      let d = ds.has(ref) ? ref : addDias(ref, -1);
+      while (ds.has(d)) {
+        n++;
+        d = addDias(d, -1);
+      }
+      return n;
+    }
+    let ini = inicioSemana(ref);
+    if (!semanaCheia(ds, ini, meta.vezes)) ini = addDias(ini, -7);
+    while (semanaCheia(ds, ini, meta.vezes)) {
+      n++;
+      ini = addDias(ini, -7);
+    }
+    return n;
+  }
+  var palavras = (est2) => est2.entradas.reduce((s2, e) => {
+    const t = (e.nota || "").trim();
+    return s2 + (t ? t.split(/\s+/).length : 0);
+  }, 0);
+  var CONQUISTAS = [
+    { id: "seq", nome: "Const\xE2ncia", desc: "dias seguidos (recorde)", lim: [3, 7, 30], valor: (est2) => sequencias(est2.entradas).maior },
+    { id: "tot", nome: "Registrador", desc: "entradas", lim: [10, 100, 500], valor: (est2) => est2.entradas.length },
+    { id: "nota", nome: "Escritor", desc: "entradas com nota", lim: [10, 50, 200], valor: (est2) => est2.entradas.filter((e) => (e.nota || "").trim()).length },
+    { id: "pal", nome: "Palavras", desc: "palavras escritas", lim: [500, 5e3, 2e4], valor: palavras },
+    { id: "var", nome: "Variedade", desc: "atividades diferentes", lim: [10, 30, 60], valor: (est2) => new Set(est2.entradas.flatMap((e) => e.atividades)).size },
+    { id: "bom", nome: "Dias bons", desc: "entradas boas ou \xF3timas", lim: [10, 50, 200], valor: (est2) => est2.entradas.filter((e) => nota(est2, e.humor) >= 4).length }
+  ];
+  var conquistas = (est2) => CONQUISTAS.map((c) => {
+    const valor = c.valor(est2), nivel = c.lim.filter((l) => valor >= l).length;
+    return { id: c.id, nome: c.nome, desc: c.desc, valor, nivel, proximo: c.lim[nivel] ?? null };
+  });
+  function periodo(tipo, ref, desl = 0) {
+    if (tipo === "semana") {
+      const ini = addDias(inicioSemana(ref), 7 * desl);
+      return { ini, fim: addDias(ini, 6) };
+    }
+    const ym = moverMes(ref.slice(0, 7), desl);
+    return { ini: ym + "-01", fim: ultimoDia(ym), ym };
+  }
+  function relatorio(est2, ini, fim) {
+    const es = est2.entradas.filter((e) => e.data >= ini && e.data <= fim);
+    const md = Object.entries(mediasPorDia(est2, es)).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    return { n: es.length, dias: md.length, media: es.length ? media(es.map((e) => nota(est2, e.humor))) : null, humores: contagemHumores(es), top: contagemAtividades(es).slice(0, 5), melhor: md[0]?.[0] ?? null, pior: md.length > 1 ? md.at(-1)[0] : null };
+  }
+  function anoStats(est2, ano) {
+    const es = est2.entradas.filter((e) => e.data.startsWith(ano + "-"));
+    const porMes = Array.from({ length: 12 }, (_, i) => {
+      const m = es.filter((e) => +e.data.slice(5, 7) === i + 1);
+      return m.length ? media(m.map((e) => nota(est2, e.humor))) : null;
+    });
+    const mapa = mediasPorDia(est2, es);
+    let maiorBons = 0, at = 0, ant = null;
+    for (const d of Object.keys(mapa).filter((x) => mapa[x] >= 4).sort()) {
+      at = ant && addDias(ant, 1) === d ? at + 1 : 1;
+      maiorBons = Math.max(maiorBons, at);
+      ant = d;
+    }
+    return { n: es.length, atividades: es.reduce((s2, e) => s2 + e.atividades.length, 0), porMes, mapa, semana: mediaPorDiaSemana(est2, es), maiorBons, entradas: es };
+  }
+  var contagemMensal = (entradas, at) => {
+    const r = Array(12).fill(0);
+    for (const e of entradas) if (e.atividades.includes(at)) r[+e.data.slice(5, 7) - 1]++;
+    return r;
+  };
+  function memorias(est2, ref = hoje()) {
+    const out = [];
+    for (const [n, rotulo] of [[1, "H\xE1 1 m\xEAs"], [3, "H\xE1 3 meses"], [6, "H\xE1 6 meses"], [12, "H\xE1 1 ano"]]) {
+      const ym = moverMes(ref.slice(0, 7), -n), es = est2.entradas.filter((e) => e.data.startsWith(ym));
+      if (!es.length) continue;
+      const destaque = es.filter((e) => (e.nota || "").trim()).sort((a, b) => b.nota.length - a.nota.length)[0] || null;
+      out.push({ rotulo, ym, n: es.length, dias: mediasPorDia(est2, es), top: contagemAtividades(es).slice(0, 3), destaque });
+    }
+    return out;
+  }
+  var nesteDia = (est2, ref = hoje()) => ordenar(est2.entradas.filter((e) => e.data.slice(5) === ref.slice(5) && e.data < ref));
 
   // src/js/main.js
   init_dist();
@@ -1742,6 +1860,7 @@
     entradas: '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
     stats: '<path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>',
     cal: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/>',
+    alvo: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
     mais: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>'
   };
   var ic = (n, tam = 18, cheio = false) => {
@@ -1757,7 +1876,7 @@
       else if (k === "style" && typeof v === "object") Object.assign(el.style, v);
       else if (v !== false && v != null) el.setAttribute(k, v === true ? "" : v);
     }
-    for (const k of kids.flat()) if (k != null && k !== false) el.append(k.nodeType ? k : document.createTextNode(k));
+    for (const k of kids.flat(Infinity)) if (k != null && k !== false) el.append(k.nodeType ? k : document.createTextNode(k));
     return el;
   };
   var hum = (id) => est.humores.find((x) => x.id === id) || est.humores[2];
@@ -1896,6 +2015,8 @@ Eventos de outros apps (WorkoutPro etc.) ficam em \`estado.json\` \u2192 \`event
       } }, ic("star", 16, soFav), "Favoritas")),
       caixa,
       h("section", { class: "como" }, h("b", {}, "Como voc\xEA est\xE1?"), h("div", { class: "humores" }, est.humores.map((x) => h("button", { onclick: () => editar(null, x.id), "aria-label": x.nome }, rosto(x.id, 46))))),
+      resumoMetas(),
+      nesteDiaBox(),
       dias > 0 ? h("p", { class: "muted" }, `${dias} dia${dias > 1 ? "s" : ""} desde a \xFAltima entrada`) : null,
       lista.length ? lista.map(cartao) : h("p", { class: "vazio" }, est.entradas.length ? "Nada encontrado." : "Nenhuma entrada ainda. Toque num rosto para come\xE7ar.")
     );
@@ -2008,6 +2129,7 @@ Eventos de outros apps (WorkoutPro etc.) ficam em \`estado.json\` \u2192 \`event
       {},
       topo("Estat\xEDsticas"),
       seletorMes(),
+      h("button", { class: "item", onclick: telaAno }, h("b", {}, "Estat\xEDsticas do ano"), h("small", {}, "mapa do ano, meses e relat\xF3rio anual")),
       h("section", { class: "cx" }, h("h3", {}, "Sequ\xEAncia"), h("p", {}, h("b", {}, m.atual), " dias seguidos \xB7 maior sequ\xEAncia: ", h("b", {}, m.maior))),
       es.length < 3 ? h("p", { class: "vazio" }, "Poucos dados neste m\xEAs.") : null,
       h("section", { class: "cx" }, h("h3", {}, "Humor por dia"), barras(Array.from({ length: dias }, (_, i) => ser[i + 1] ?? null), Array.from({ length: dias }, (_, i) => (i + 1) % 5 === 1 ? i + 1 : ""))),
@@ -2056,6 +2178,12 @@ Eventos de outros apps (WorkoutPro etc.) ficam em \`estado.json\` \u2192 \`event
       "div",
       {},
       topo("Mais"),
+      item("Metas", est.metas.length ? `${est.metas.length} ativas` : "sequ\xEAncias e desafios", telaMetas),
+      item("Conquistas", `${conquistas(est).reduce((s2, c) => s2 + c.nivel, 0)} estrelas`, telaConquistas),
+      item("Relat\xF3rios", "semana e m\xEAs, com compara\xE7\xE3o", telaRelatorios),
+      item("Mem\xF3rias", "o que aconteceu antes", telaMemorias),
+      item("Estat\xEDsticas do ano", "mapa do ano e meses", telaAno),
+      h("h4", {}, "Personalizar"),
       item("Editar atividades", `${est.grupos.length} grupos`, telaAtividades),
       item("Editar humores", "nomes e cores", telaHumores),
       item("Modelos de escrita", `${est.modelos.length}`, telaModelos),
@@ -2216,9 +2344,163 @@ Eventos de outros apps (WorkoutPro etc.) ficam em \`estado.json\` \u2192 \`event
     }
     render();
   }
+  var todasAtividades = () => est.grupos.flatMap((g) => g.atividades.map((a) => ({ ...a, grupo: g.nome })));
+  var humPorNota = (n) => est.humores.find((x) => x.nota === Math.round(n)) || est.humores[2];
+  var fmtDia = (d) => {
+    const [, m, dd] = d.split("-");
+    return `${+dd} ${MESES[m - 1].slice(0, 3)}`;
+  };
+  var prog = (feito, alvo, cor) => h("div", { class: "prog" }, h("i", { style: { width: Math.min(100, feito / alvo * 100) + "%", background: cor || "var(--ac)" } }));
+  var txtMeta = (m) => {
+    const p = progressoMeta(est, m), sq = sequenciaMeta(est, m);
+    return { p, sq, t: m.periodo === "dia" ? `${p.ok ? "feito hoje" : "falta hoje"} \xB7 ${sq} ${sq === 1 ? "dia seguido" : "dias seguidos"}` : `${p.feito}/${p.alvo} nesta semana \xB7 ${sq} ${sq === 1 ? "semana seguida" : "semanas seguidas"}` };
+  };
+  function resumoMetas() {
+    if (!est.metas.length) return null;
+    return h("section", { class: "como" }, h("b", {}, "Metas"), est.metas.map((m) => {
+      const { p, t } = txtMeta(m);
+      return h("div", { class: "meta" }, h("div", { class: "linha" }, h("span", {}, nomeAtividade(est, m.atividade)), h("small", {}, t)), prog(p.feito, p.alvo, p.ok ? "#7ac943" : null));
+    }));
+  }
+  function nesteDiaBox() {
+    const nd = nesteDia(est);
+    if (!nd.length) return null;
+    return h("section", { class: "como" }, h("b", {}, "Neste dia"), nd.slice(0, 3).map((e) => h("p", { class: "nota", style: { marginTop: "8px" } }, `${e.data.slice(0, 4)} \xB7 ${hum(e.humor).nome}${e.nota ? " \xB7 " + e.nota.slice(0, 120) : ""}`)));
+  }
+  function telaMetas() {
+    sub("Metas", (redo) => {
+      const ats = todasAtividades();
+      const at = h("select", {}, ats.map((a) => h("option", { value: a.id }, `${a.nome} (${a.grupo})`)));
+      const per = h("select", {}, h("option", { value: "semana" }, "N vezes por semana"), h("option", { value: "dia" }, "Todo dia"));
+      const vz = h("input", { type: "number", min: 1, max: 7, value: 3, "aria-label": "Vezes por semana" });
+      return [
+        est.metas.length ? est.metas.map((m) => {
+          const { p, t } = txtMeta(m);
+          return h("section", { class: "cx meta" }, h("div", { class: "linha" }, h("b", {}, nomeAtividade(est, m.atividade)), h("button", { class: "link", onclick: async () => {
+            if (confirm("Apagar esta meta? O hist\xF3rico de atividades n\xE3o \xE9 afetado.")) {
+              est.metas = est.metas.filter((x) => x.id !== m.id);
+              await salvar();
+              redo();
+            }
+          } }, "apagar")), prog(p.feito, p.alvo, p.ok ? "#7ac943" : null), h("small", {}, t));
+        }) : h("p", { class: "vazio" }, "Nenhuma meta ainda. Uma meta acompanha uma atividade sua, como academia 5 vezes por semana."),
+        h("h3", {}, "Nova meta"),
+        ats.length ? h(
+          "div",
+          { class: "form" },
+          at,
+          per,
+          h("label", { class: "rot" }, "Vezes por semana", vz),
+          h("button", { class: "primario", onclick: async () => {
+            est.metas.push({ id: uid("m"), atividade: at.value, periodo: per.value, vezes: per.value === "dia" ? 1 : Math.max(1, Math.min(7, +vz.value || 1)) });
+            await salvar();
+            redo();
+          } }, "Criar meta")
+        ) : h("p", { class: "vazio" }, "Crie atividades primeiro.")
+      ];
+    });
+  }
+  function telaConquistas() {
+    sub("Conquistas", () => h("div", { class: "medalhas" }, conquistas(est).map((c) => h("div", { class: "medalha" + (c.nivel ? " on" : "") }, h("div", { class: "estrelas" }, [1, 2, 3].map((i) => h("span", { class: i <= c.nivel ? "est on" : "est" }, ic("star", 16, i <= c.nivel)))), h("b", {}, c.nome), h("small", {}, `${c.valor} ${c.desc}`), h("small", {}, c.proximo ? `pr\xF3xima: ${c.proximo}` : "completa")))));
+  }
+  var relTipo = "semana";
+  var relDesl = 0;
+  function telaRelatorios() {
+    sub("Relat\xF3rios", (redo) => {
+      const ref = hoje(), p = periodo(relTipo, ref, relDesl), a = periodo(relTipo, ref, relDesl - 1);
+      const r = relatorio(est, p.ini, p.fim), ant = relatorio(est, a.ini, a.fim);
+      const rot = relTipo === "mes" ? `${MESES[+p.ini.slice(5, 7) - 1]} ${p.ini.slice(0, 4)}` : `${fmtDia(p.ini)} \u2013 ${fmtDia(p.fim)}`;
+      const delta = (x, y, un = "") => y == null || x == null ? "" : `${x - y >= 0 ? "+" : ""}${Math.round((x - y) * 10) / 10}${un} vs anterior`;
+      const bloco = (t, v, d) => h("div", { class: "stat" }, h("small", {}, t), h("b", {}, v), h("small", {}, d));
+      return [
+        h("div", { class: "tabs" }, ["semana", "mes"].map((t) => h("button", { class: t === relTipo ? "on" : "", onclick: () => {
+          relTipo = t;
+          relDesl = 0;
+          redo();
+        } }, t === "semana" ? "Semana" : "M\xEAs"))),
+        h("div", { class: "mes" }, h("button", { class: "icone", "aria-label": "Anterior", onclick: () => {
+          relDesl--;
+          redo();
+        } }, ic("esq")), h("b", {}, rot), h("button", { class: "icone", "aria-label": "Pr\xF3ximo", disabled: relDesl >= 0, onclick: () => {
+          relDesl++;
+          redo();
+        } }, ic("dir"))),
+        !r.n ? h("p", { class: "vazio" }, "Sem entradas neste per\xEDodo.") : [
+          h("div", { class: "stats3" }, bloco("Entradas", r.n, delta(r.n, ant.n)), bloco("Dias com registro", r.dias, delta(r.dias, ant.dias)), bloco("Humor m\xE9dio", r.media.toFixed(1), delta(r.media, ant.media))),
+          h("section", { class: "cx" }, h("h3", {}, "Humores"), h("div", { class: "chips" }, est.humores.map((x) => h("span", { class: "chip", style: { background: x.cor + "33", color: x.cor } }, `${x.nome} ${r.humores[x.id] || 0}`)))),
+          h("section", { class: "cx" }, h("h3", {}, "Mais frequentes"), r.top.length ? r.top.map(([id, n]) => h("div", { class: "linha" }, h("span", {}, nomeAtividade(est, id)), h("b", {}, n + "\xD7"))) : h("small", {}, "Sem atividades.")),
+          h("section", { class: "cx" }, h("h3", {}, "Dias"), h("div", { class: "linha" }, h("span", {}, "Melhor dia"), h("b", {}, r.melhor ? fmtDia(r.melhor) : "\u2014")), r.pior ? h("div", { class: "linha" }, h("span", {}, "Dia mais dif\xEDcil"), h("b", {}, fmtDia(r.pior))) : null)
+        ]
+      ];
+    });
+  }
+  function barrasSimples(vals, rot) {
+    const max = Math.max(1, ...vals);
+    return h("div", { class: "barras" }, vals.map((v, i) => h("div", { class: "b" }, h("small", {}, v || ""), h("i", { style: { height: v / max * 80 + "%", background: "var(--ac)" } }), h("small", {}, rot[i]))));
+  }
+  var anoSel = +hoje().slice(0, 4);
+  var anoAt = null;
+  function telaAno() {
+    sub("Estat\xEDsticas do ano", (redo) => {
+      const A = anoStats(est, String(anoSel)), ats = todasAtividades();
+      anoAt || (anoAt = ats[0]?.id);
+      const mapa = h("div", { class: "mapa" });
+      for (let d = 1; d <= 31; d++) for (let m = 1; m <= 12; m++) {
+        const ds = `${anoSel}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`, ok = new Date(anoSel, m - 1, d).getMonth() === m - 1, v = A.mapa[ds];
+        mapa.append(h("i", { style: { background: !ok ? "transparent" : v != null ? humPorNota(v).cor : "var(--card2)" }, title: ds }));
+      }
+      const MS = ["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"];
+      const mensal = anoAt ? contagemMensal(A.entradas, anoAt) : Array(12).fill(0);
+      return [
+        h("div", { class: "mes" }, h("button", { class: "icone", "aria-label": "Ano anterior", onclick: () => {
+          anoSel--;
+          redo();
+        } }, ic("esq")), h("b", {}, String(anoSel)), h("button", { class: "icone", "aria-label": "Pr\xF3ximo ano", disabled: anoSel >= +hoje().slice(0, 4), onclick: () => {
+          anoSel++;
+          redo();
+        } }, ic("dir"))),
+        !A.n ? h("p", { class: "vazio" }, "Sem entradas neste ano.") : [
+          h("div", { class: "stats3" }, h("div", { class: "stat" }, h("small", {}, "Entradas"), h("b", {}, A.n)), h("div", { class: "stat" }, h("small", {}, "Atividades"), h("b", {}, A.atividades)), h("div", { class: "stat" }, h("small", {}, "Dias bons seguidos"), h("b", {}, A.maiorBons))),
+          h("section", { class: "cx" }, h("h3", {}, "Humor m\xE9dio por m\xEAs"), barras(A.porMes, MS)),
+          h("section", { class: "cx" }, h("h3", {}, "Mapa do ano"), h("div", { class: "mapaleg" }, MS.map((m) => h("small", {}, m))), mapa),
+          h("section", { class: "cx" }, h("h3", {}, "Humor por dia da semana"), barras(A.semana, DIAS.map((d) => d[0].toUpperCase()))),
+          h("section", { class: "cx" }, h("h3", {}, "Atividade por m\xEAs"), h("select", { onchange: (ev) => {
+            anoAt = ev.target.value;
+            redo();
+          } }, ats.map((a) => h("option", { value: a.id, selected: a.id === anoAt }, a.nome))), barrasSimples(mensal, MS))
+        ]
+      ];
+    });
+  }
+  function telaMemorias() {
+    sub("Mem\xF3rias", () => {
+      const ms = memorias(est), nd = nesteDia(est);
+      if (!ms.length && !nd.length) return h("p", { class: "vazio" }, "As mem\xF3rias aparecem quando voc\xEA tiver entradas de meses anteriores.");
+      return [
+        nd.length ? [h("h3", {}, "Neste dia"), nd.slice(0, 5).map(cartao)] : null,
+        ms.map((m) => {
+          const [y, mo] = m.ym.split("-").map(Number), ini = new Date(y, mo - 1, 1).getDay(), dias = new Date(y, mo, 0).getDate(), cel = [];
+          for (let i = 0; i < ini; i++) cel.push(h("i"));
+          for (let d = 1; d <= dias; d++) {
+            const v = m.dias[`${m.ym}-${String(d).padStart(2, "0")}`];
+            cel.push(v != null ? rosto(humPorNota(v).id, 24) : h("small", {}, d));
+          }
+          return h(
+            "section",
+            { class: "cx memoria" },
+            h("h3", {}, `${m.rotulo} \xB7 ${MESES[mo - 1]} ${y}`),
+            h("div", { class: "mini" }, cel),
+            h("small", {}, `${m.n} entradas${m.top.length ? " \xB7 " + m.top.map(([id]) => nomeAtividade(est, id)).join(", ") : ""}`),
+            m.destaque ? h("p", { class: "nota" }, `\u201C${m.destaque.nota.slice(0, 160)}${m.destaque.nota.length > 160 ? "\u2026" : ""}\u201D`) : null
+          );
+        })
+      ];
+    });
+  }
   (async () => {
     est = await lerDB() || estadoInicial();
     if (!est.eventos) est.eventos = [];
+    est.metas || (est.metas = []);
     render();
     window.DiarioOk?.();
   })();
