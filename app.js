@@ -1,0 +1,2212 @@
+(() => {
+  var __defProp = Object.defineProperty;
+  var __getOwnPropNames = Object.getOwnPropertyNames;
+  var __esm = (fn, res, err) => function __init() {
+    if (err) throw err[0];
+    try {
+      return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
+    } catch (e) {
+      throw err = [e], e;
+    }
+  };
+  var __export = (target, all) => {
+    for (var name in all)
+      __defProp(target, name, { get: all[name], enumerable: true });
+  };
+
+  // node_modules/@capacitor/core/dist/index.js
+  var ExceptionCode, CapacitorException, getPlatformId, createCapacitor, initCapacitorGlobal, Capacitor, registerPlugin, WebPlugin, encode, decode, CapacitorCookiesPluginWeb, CapacitorCookies, readBlobAsBase64, normalizeHttpHeaders, buildUrlParams, buildRequestInit, CapacitorHttpPluginWeb, CapacitorHttp, SystemBarsStyle, SystemBarType, SystemBarsPluginWeb, SystemBars;
+  var init_dist = __esm({
+    "node_modules/@capacitor/core/dist/index.js"() {
+      (function(ExceptionCode2) {
+        ExceptionCode2["Unimplemented"] = "UNIMPLEMENTED";
+        ExceptionCode2["Unavailable"] = "UNAVAILABLE";
+      })(ExceptionCode || (ExceptionCode = {}));
+      CapacitorException = class extends Error {
+        constructor(message, code, data) {
+          super(message);
+          this.message = message;
+          this.code = code;
+          this.data = data;
+        }
+      };
+      getPlatformId = (win) => {
+        var _a, _b;
+        if (win === null || win === void 0 ? void 0 : win.androidBridge) {
+          return "android";
+        } else if ((_b = (_a = win === null || win === void 0 ? void 0 : win.webkit) === null || _a === void 0 ? void 0 : _a.messageHandlers) === null || _b === void 0 ? void 0 : _b.bridge) {
+          return "ios";
+        } else {
+          return "web";
+        }
+      };
+      createCapacitor = (win) => {
+        const capCustomPlatform = win.CapacitorCustomPlatform || null;
+        const cap = win.Capacitor || {};
+        const Plugins = cap.Plugins = cap.Plugins || {};
+        const getPlatform = () => {
+          return capCustomPlatform !== null ? capCustomPlatform.name : getPlatformId(win);
+        };
+        const isNativePlatform = () => getPlatform() !== "web";
+        const isPluginAvailable = (pluginName) => {
+          const plugin = registeredPlugins.get(pluginName);
+          if (plugin === null || plugin === void 0 ? void 0 : plugin.platforms.has(getPlatform())) {
+            return true;
+          }
+          if (getPluginHeader(pluginName)) {
+            return true;
+          }
+          return false;
+        };
+        const getPluginHeader = (pluginName) => {
+          var _a;
+          return (_a = cap.PluginHeaders) === null || _a === void 0 ? void 0 : _a.find((h2) => h2.name === pluginName);
+        };
+        const handleError = (err) => win.console.error(err);
+        const registeredPlugins = /* @__PURE__ */ new Map();
+        const registerPlugin2 = (pluginName, jsImplementations = {}) => {
+          const registeredPlugin = registeredPlugins.get(pluginName);
+          if (registeredPlugin) {
+            console.warn(`Capacitor plugin "${pluginName}" already registered. Cannot register plugins twice.`);
+            return registeredPlugin.proxy;
+          }
+          const platform = getPlatform();
+          const pluginHeader = getPluginHeader(pluginName);
+          let jsImplementation;
+          const loadPluginImplementation = async () => {
+            if (!jsImplementation && platform in jsImplementations) {
+              jsImplementation = typeof jsImplementations[platform] === "function" ? jsImplementation = await jsImplementations[platform]() : jsImplementation = jsImplementations[platform];
+            } else if (capCustomPlatform !== null && !jsImplementation && "web" in jsImplementations) {
+              jsImplementation = typeof jsImplementations["web"] === "function" ? jsImplementation = await jsImplementations["web"]() : jsImplementation = jsImplementations["web"];
+            }
+            return jsImplementation;
+          };
+          const createPluginMethod = (impl, prop) => {
+            var _a, _b;
+            if (pluginHeader) {
+              const methodHeader = pluginHeader === null || pluginHeader === void 0 ? void 0 : pluginHeader.methods.find((m) => prop === m.name);
+              if (methodHeader) {
+                if (methodHeader.rtype === "promise") {
+                  return (options) => cap.nativePromise(pluginName, prop.toString(), options);
+                } else {
+                  return (options, callback) => cap.nativeCallback(pluginName, prop.toString(), options, callback);
+                }
+              } else if (impl) {
+                return (_a = impl[prop]) === null || _a === void 0 ? void 0 : _a.bind(impl);
+              }
+            } else if (impl) {
+              return (_b = impl[prop]) === null || _b === void 0 ? void 0 : _b.bind(impl);
+            } else {
+              throw new CapacitorException(`"${pluginName}" plugin is not implemented on ${platform}`, ExceptionCode.Unimplemented);
+            }
+          };
+          const createPluginMethodWrapper = (prop) => {
+            let remove;
+            const wrapper = (...args) => {
+              const p = loadPluginImplementation().then((impl) => {
+                const fn = createPluginMethod(impl, prop);
+                if (fn) {
+                  const p2 = fn(...args);
+                  remove = p2 === null || p2 === void 0 ? void 0 : p2.remove;
+                  return p2;
+                } else {
+                  throw new CapacitorException(`"${pluginName}.${prop}()" is not implemented on ${platform}`, ExceptionCode.Unimplemented);
+                }
+              });
+              if (prop === "addListener") {
+                p.remove = async () => remove();
+              }
+              return p;
+            };
+            wrapper.toString = () => `${prop.toString()}() { [capacitor code] }`;
+            Object.defineProperty(wrapper, "name", {
+              value: prop,
+              writable: false,
+              configurable: false
+            });
+            return wrapper;
+          };
+          const addListener = createPluginMethodWrapper("addListener");
+          const removeListener = createPluginMethodWrapper("removeListener");
+          const addListenerNative = (eventName, callback) => {
+            const call = addListener({ eventName }, callback).then((callbackId) => callbackId);
+            const remove = async () => {
+              const callbackId = await call;
+              await removeListener({
+                eventName,
+                callbackId
+              });
+            };
+            const p = new Promise((resolve2) => call.then(() => resolve2({ remove })));
+            p.remove = async () => {
+              console.warn(`Using addListener() without 'await' is deprecated.`);
+              await remove();
+            };
+            return p;
+          };
+          const proxy = new Proxy({}, {
+            get(_, prop) {
+              switch (prop) {
+                // https://github.com/facebook/react/issues/20030
+                case "$$typeof":
+                  return void 0;
+                case "toJSON":
+                  return () => ({});
+                case "addListener":
+                  return pluginHeader ? addListenerNative : addListener;
+                case "removeListener":
+                  return removeListener;
+                default:
+                  return createPluginMethodWrapper(prop);
+              }
+            }
+          });
+          Plugins[pluginName] = proxy;
+          registeredPlugins.set(pluginName, {
+            name: pluginName,
+            proxy,
+            platforms: /* @__PURE__ */ new Set([...Object.keys(jsImplementations), ...pluginHeader ? [platform] : []])
+          });
+          return proxy;
+        };
+        if (!cap.convertFileSrc) {
+          cap.convertFileSrc = (filePath) => filePath;
+        }
+        cap.getPlatform = getPlatform;
+        cap.handleError = handleError;
+        cap.isNativePlatform = isNativePlatform;
+        cap.isPluginAvailable = isPluginAvailable;
+        cap.registerPlugin = registerPlugin2;
+        cap.Exception = CapacitorException;
+        cap.DEBUG = !!cap.DEBUG;
+        cap.isLoggingEnabled = !!cap.isLoggingEnabled;
+        return cap;
+      };
+      initCapacitorGlobal = (win) => win.Capacitor = createCapacitor(win);
+      Capacitor = /* @__PURE__ */ initCapacitorGlobal(typeof globalThis !== "undefined" ? globalThis : typeof self !== "undefined" ? self : typeof window !== "undefined" ? window : typeof global !== "undefined" ? global : {});
+      registerPlugin = Capacitor.registerPlugin;
+      WebPlugin = class {
+        constructor() {
+          this.listeners = {};
+          this.retainedEventArguments = {};
+          this.windowListeners = {};
+        }
+        addListener(eventName, listenerFunc) {
+          let firstListener = false;
+          const listeners = this.listeners[eventName];
+          if (!listeners) {
+            this.listeners[eventName] = [];
+            firstListener = true;
+          }
+          this.listeners[eventName].push(listenerFunc);
+          const windowListener = this.windowListeners[eventName];
+          if (windowListener && !windowListener.registered) {
+            this.addWindowListener(windowListener);
+          }
+          if (firstListener) {
+            this.sendRetainedArgumentsForEvent(eventName);
+          }
+          const remove = async () => this.removeListener(eventName, listenerFunc);
+          const p = Promise.resolve({ remove });
+          return p;
+        }
+        async removeAllListeners() {
+          this.listeners = {};
+          for (const listener in this.windowListeners) {
+            this.removeWindowListener(this.windowListeners[listener]);
+          }
+          this.windowListeners = {};
+        }
+        notifyListeners(eventName, data, retainUntilConsumed) {
+          const listeners = this.listeners[eventName];
+          if (!listeners) {
+            if (retainUntilConsumed) {
+              let args = this.retainedEventArguments[eventName];
+              if (!args) {
+                args = [];
+              }
+              args.push(data);
+              this.retainedEventArguments[eventName] = args;
+            }
+            return;
+          }
+          listeners.forEach((listener) => listener(data));
+        }
+        hasListeners(eventName) {
+          var _a;
+          return !!((_a = this.listeners[eventName]) === null || _a === void 0 ? void 0 : _a.length);
+        }
+        registerWindowListener(windowEventName, pluginEventName) {
+          this.windowListeners[pluginEventName] = {
+            registered: false,
+            windowEventName,
+            pluginEventName,
+            handler: (event) => {
+              this.notifyListeners(pluginEventName, event);
+            }
+          };
+        }
+        unimplemented(msg = "not implemented") {
+          return new Capacitor.Exception(msg, ExceptionCode.Unimplemented);
+        }
+        unavailable(msg = "not available") {
+          return new Capacitor.Exception(msg, ExceptionCode.Unavailable);
+        }
+        async removeListener(eventName, listenerFunc) {
+          const listeners = this.listeners[eventName];
+          if (!listeners) {
+            return;
+          }
+          const index = listeners.indexOf(listenerFunc);
+          if (index !== -1) {
+            this.listeners[eventName].splice(index, 1);
+          }
+          if (!this.listeners[eventName].length) {
+            this.removeWindowListener(this.windowListeners[eventName]);
+          }
+        }
+        addWindowListener(handle) {
+          window.addEventListener(handle.windowEventName, handle.handler);
+          handle.registered = true;
+        }
+        removeWindowListener(handle) {
+          if (!handle) {
+            return;
+          }
+          window.removeEventListener(handle.windowEventName, handle.handler);
+          handle.registered = false;
+        }
+        sendRetainedArgumentsForEvent(eventName) {
+          const args = this.retainedEventArguments[eventName];
+          if (!args) {
+            return;
+          }
+          delete this.retainedEventArguments[eventName];
+          args.forEach((arg) => {
+            this.notifyListeners(eventName, arg);
+          });
+        }
+      };
+      encode = (str) => encodeURIComponent(str).replace(/%(2[346B]|5E|60|7C)/g, decodeURIComponent).replace(/[()]/g, escape);
+      decode = (str) => str.replace(/(%[\dA-F]{2})+/gi, decodeURIComponent);
+      CapacitorCookiesPluginWeb = class extends WebPlugin {
+        async getCookies() {
+          const cookies = document.cookie;
+          const cookieMap = {};
+          cookies.split(";").forEach((cookie) => {
+            if (cookie.length <= 0)
+              return;
+            let [key, value] = cookie.replace(/=/, "CAP_COOKIE").split("CAP_COOKIE");
+            key = decode(key).trim();
+            value = decode(value).trim();
+            cookieMap[key] = value;
+          });
+          return cookieMap;
+        }
+        async setCookie(options) {
+          try {
+            const encodedKey = encode(options.key);
+            const encodedValue = encode(options.value);
+            const expires = options.expires ? `; expires=${options.expires.replace("expires=", "")}` : "";
+            const path = (options.path || "/").replace("path=", "");
+            const domain = options.url != null && options.url.length > 0 ? `domain=${options.url}` : "";
+            document.cookie = `${encodedKey}=${encodedValue || ""}${expires}; path=${path}; ${domain};`;
+          } catch (error) {
+            return Promise.reject(error);
+          }
+        }
+        async deleteCookie(options) {
+          try {
+            document.cookie = `${options.key}=; Max-Age=0`;
+          } catch (error) {
+            return Promise.reject(error);
+          }
+        }
+        async clearCookies() {
+          try {
+            const cookies = document.cookie.split(";") || [];
+            for (const cookie of cookies) {
+              document.cookie = cookie.replace(/^ +/, "").replace(/=.*/, `=;expires=${(/* @__PURE__ */ new Date()).toUTCString()};path=/`);
+            }
+          } catch (error) {
+            return Promise.reject(error);
+          }
+        }
+        async clearAllCookies() {
+          try {
+            await this.clearCookies();
+          } catch (error) {
+            return Promise.reject(error);
+          }
+        }
+      };
+      CapacitorCookies = registerPlugin("CapacitorCookies", {
+        web: () => new CapacitorCookiesPluginWeb()
+      });
+      readBlobAsBase64 = async (blob) => new Promise((resolve2, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const base64String = reader.result;
+          resolve2(base64String.indexOf(",") >= 0 ? base64String.split(",")[1] : base64String);
+        };
+        reader.onerror = (error) => reject(error);
+        reader.readAsDataURL(blob);
+      });
+      normalizeHttpHeaders = (headers = {}) => {
+        const originalKeys = Object.keys(headers);
+        const loweredKeys = Object.keys(headers).map((k) => k.toLocaleLowerCase());
+        const normalized = loweredKeys.reduce((acc, key, index) => {
+          acc[key] = headers[originalKeys[index]];
+          return acc;
+        }, {});
+        return normalized;
+      };
+      buildUrlParams = (params, shouldEncode = true) => {
+        if (!params)
+          return null;
+        const output = Object.entries(params).reduce((accumulator, entry) => {
+          const [key, value] = entry;
+          let encodedValue;
+          let item;
+          if (Array.isArray(value)) {
+            item = "";
+            value.forEach((str) => {
+              encodedValue = shouldEncode ? encodeURIComponent(str) : str;
+              item += `${key}=${encodedValue}&`;
+            });
+            item.slice(0, -1);
+          } else {
+            encodedValue = shouldEncode ? encodeURIComponent(value) : value;
+            item = `${key}=${encodedValue}`;
+          }
+          return `${accumulator}&${item}`;
+        }, "");
+        return output.substr(1);
+      };
+      buildRequestInit = (options, extra = {}) => {
+        const output = Object.assign({ method: options.method || "GET", headers: options.headers }, extra);
+        const headers = normalizeHttpHeaders(options.headers);
+        const type = headers["content-type"] || "";
+        if (typeof options.data === "string") {
+          output.body = options.data;
+        } else if (type.includes("application/x-www-form-urlencoded")) {
+          const params = new URLSearchParams();
+          for (const [key, value] of Object.entries(options.data || {})) {
+            params.set(key, value);
+          }
+          output.body = params.toString();
+        } else if (type.includes("multipart/form-data") || options.data instanceof FormData) {
+          const form = new FormData();
+          if (options.data instanceof FormData) {
+            options.data.forEach((value, key) => {
+              form.append(key, value);
+            });
+          } else {
+            for (const key of Object.keys(options.data)) {
+              form.append(key, options.data[key]);
+            }
+          }
+          output.body = form;
+          const headers2 = new Headers(output.headers);
+          headers2.delete("content-type");
+          output.headers = headers2;
+        } else if (type.includes("application/json") || typeof options.data === "object") {
+          output.body = JSON.stringify(options.data);
+        }
+        return output;
+      };
+      CapacitorHttpPluginWeb = class extends WebPlugin {
+        /**
+         * Perform an Http request given a set of options
+         * @param options Options to build the HTTP request
+         */
+        async request(options) {
+          const requestInit = buildRequestInit(options, options.webFetchExtra);
+          const urlParams = buildUrlParams(options.params, options.shouldEncodeUrlParams);
+          const url = urlParams ? `${options.url}?${urlParams}` : options.url;
+          const response = await fetch(url, requestInit);
+          const contentType = response.headers.get("content-type") || "";
+          let { responseType = "text" } = response.ok ? options : {};
+          if (contentType.includes("application/json")) {
+            responseType = "json";
+          }
+          let data;
+          let blob;
+          switch (responseType) {
+            case "arraybuffer":
+            case "blob":
+              blob = await response.blob();
+              data = await readBlobAsBase64(blob);
+              break;
+            case "json":
+              data = await response.json();
+              break;
+            case "document":
+            case "text":
+            default:
+              data = await response.text();
+          }
+          const headers = {};
+          response.headers.forEach((value, key) => {
+            headers[key] = value;
+          });
+          return {
+            data,
+            headers,
+            status: response.status,
+            url: response.url
+          };
+        }
+        /**
+         * Perform an Http GET request given a set of options
+         * @param options Options to build the HTTP request
+         */
+        async get(options) {
+          return this.request(Object.assign(Object.assign({}, options), { method: "GET" }));
+        }
+        /**
+         * Perform an Http POST request given a set of options
+         * @param options Options to build the HTTP request
+         */
+        async post(options) {
+          return this.request(Object.assign(Object.assign({}, options), { method: "POST" }));
+        }
+        /**
+         * Perform an Http PUT request given a set of options
+         * @param options Options to build the HTTP request
+         */
+        async put(options) {
+          return this.request(Object.assign(Object.assign({}, options), { method: "PUT" }));
+        }
+        /**
+         * Perform an Http PATCH request given a set of options
+         * @param options Options to build the HTTP request
+         */
+        async patch(options) {
+          return this.request(Object.assign(Object.assign({}, options), { method: "PATCH" }));
+        }
+        /**
+         * Perform an Http DELETE request given a set of options
+         * @param options Options to build the HTTP request
+         */
+        async delete(options) {
+          return this.request(Object.assign(Object.assign({}, options), { method: "DELETE" }));
+        }
+      };
+      CapacitorHttp = registerPlugin("CapacitorHttp", {
+        web: () => new CapacitorHttpPluginWeb()
+      });
+      (function(SystemBarsStyle2) {
+        SystemBarsStyle2["Dark"] = "DARK";
+        SystemBarsStyle2["Light"] = "LIGHT";
+        SystemBarsStyle2["Default"] = "DEFAULT";
+      })(SystemBarsStyle || (SystemBarsStyle = {}));
+      (function(SystemBarType2) {
+        SystemBarType2["StatusBar"] = "StatusBar";
+        SystemBarType2["NavigationBar"] = "NavigationBar";
+      })(SystemBarType || (SystemBarType = {}));
+      SystemBarsPluginWeb = class extends WebPlugin {
+        async setStyle() {
+          this.unavailable("not available for web");
+        }
+        async setAnimation() {
+          this.unavailable("not available for web");
+        }
+        async show() {
+          this.unavailable("not available for web");
+        }
+        async hide() {
+          this.unavailable("not available for web");
+        }
+      };
+      SystemBars = registerPlugin("SystemBars", {
+        web: () => new SystemBarsPluginWeb()
+      });
+    }
+  });
+
+  // node_modules/@capacitor/filesystem/dist/esm/definitions.js
+  var Directory, Encoding;
+  var init_definitions = __esm({
+    "node_modules/@capacitor/filesystem/dist/esm/definitions.js"() {
+      (function(Directory2) {
+        Directory2["Documents"] = "DOCUMENTS";
+        Directory2["Data"] = "DATA";
+        Directory2["Library"] = "LIBRARY";
+        Directory2["Cache"] = "CACHE";
+        Directory2["External"] = "EXTERNAL";
+        Directory2["ExternalStorage"] = "EXTERNAL_STORAGE";
+        Directory2["ExternalCache"] = "EXTERNAL_CACHE";
+        Directory2["LibraryNoCloud"] = "LIBRARY_NO_CLOUD";
+        Directory2["Temporary"] = "TEMPORARY";
+      })(Directory || (Directory = {}));
+      (function(Encoding2) {
+        Encoding2["UTF8"] = "utf8";
+        Encoding2["ASCII"] = "ascii";
+        Encoding2["UTF16"] = "utf16";
+      })(Encoding || (Encoding = {}));
+    }
+  });
+
+  // node_modules/@capacitor/filesystem/dist/esm/web.js
+  var web_exports = {};
+  __export(web_exports, {
+    FilesystemWeb: () => FilesystemWeb
+  });
+  function resolve(path) {
+    const posix = path.split("/").filter((item) => item !== ".");
+    const newPosix = [];
+    posix.forEach((item) => {
+      if (item === ".." && newPosix.length > 0 && newPosix[newPosix.length - 1] !== "..") {
+        newPosix.pop();
+      } else {
+        newPosix.push(item);
+      }
+    });
+    return newPosix.join("/");
+  }
+  function isPathParent(parent, children) {
+    parent = resolve(parent);
+    children = resolve(children);
+    const pathsA = parent.split("/");
+    const pathsB = children.split("/");
+    return parent !== children && pathsA.every((value, index) => value === pathsB[index]);
+  }
+  var FilesystemWeb;
+  var init_web = __esm({
+    "node_modules/@capacitor/filesystem/dist/esm/web.js"() {
+      init_dist();
+      init_definitions();
+      FilesystemWeb = class _FilesystemWeb extends WebPlugin {
+        constructor() {
+          super(...arguments);
+          this.DB_VERSION = 1;
+          this.DB_NAME = "Disc";
+          this._writeCmds = ["add", "put", "delete"];
+          this.downloadFile = async (options) => {
+            var _a, _b;
+            const requestInit = buildRequestInit(options, options.webFetchExtra);
+            const response = await fetch(options.url, requestInit);
+            let blob;
+            if (!options.progress)
+              blob = await response.blob();
+            else if (!(response === null || response === void 0 ? void 0 : response.body))
+              blob = new Blob();
+            else {
+              const reader = response.body.getReader();
+              let bytes = 0;
+              const chunks = [];
+              const contentType = response.headers.get("content-type");
+              const contentLength = parseInt(response.headers.get("content-length") || "0", 10);
+              while (true) {
+                const { done, value } = await reader.read();
+                if (done)
+                  break;
+                chunks.push(value);
+                bytes += (value === null || value === void 0 ? void 0 : value.length) || 0;
+                const status = {
+                  url: options.url,
+                  bytes,
+                  contentLength
+                };
+                this.notifyListeners("progress", status);
+              }
+              const allChunks = new Uint8Array(bytes);
+              let position = 0;
+              for (const chunk of chunks) {
+                if (typeof chunk === "undefined")
+                  continue;
+                allChunks.set(chunk, position);
+                position += chunk.length;
+              }
+              blob = new Blob([allChunks.buffer], { type: contentType || void 0 });
+            }
+            const result = await this.writeFile({
+              path: options.path,
+              directory: (_a = options.directory) !== null && _a !== void 0 ? _a : void 0,
+              recursive: (_b = options.recursive) !== null && _b !== void 0 ? _b : false,
+              data: blob
+            });
+            return { path: result.uri, blob };
+          };
+        }
+        readFileInChunks(_options, _callback) {
+          throw this.unavailable("Method not implemented.");
+        }
+        async initDb() {
+          if (this._db !== void 0) {
+            return this._db;
+          }
+          if (!("indexedDB" in window)) {
+            throw this.unavailable("This browser doesn't support IndexedDB");
+          }
+          return new Promise((resolve2, reject) => {
+            const request = indexedDB.open(this.DB_NAME, this.DB_VERSION);
+            request.onupgradeneeded = _FilesystemWeb.doUpgrade;
+            request.onsuccess = () => {
+              this._db = request.result;
+              resolve2(request.result);
+            };
+            request.onerror = () => reject(request.error);
+            request.onblocked = () => {
+              console.warn("db blocked");
+            };
+          });
+        }
+        static doUpgrade(event) {
+          const eventTarget = event.target;
+          const db = eventTarget.result;
+          switch (event.oldVersion) {
+            case 0:
+            case 1:
+            default: {
+              if (db.objectStoreNames.contains("FileStorage")) {
+                db.deleteObjectStore("FileStorage");
+              }
+              const store = db.createObjectStore("FileStorage", { keyPath: "path" });
+              store.createIndex("by_folder", "folder");
+            }
+          }
+        }
+        async dbRequest(cmd, args) {
+          const readFlag = this._writeCmds.indexOf(cmd) !== -1 ? "readwrite" : "readonly";
+          return this.initDb().then((conn) => {
+            return new Promise((resolve2, reject) => {
+              const tx = conn.transaction(["FileStorage"], readFlag);
+              const store = tx.objectStore("FileStorage");
+              const req = store[cmd](...args);
+              req.onsuccess = () => resolve2(req.result);
+              req.onerror = () => reject(req.error);
+            });
+          });
+        }
+        async dbIndexRequest(indexName, cmd, args) {
+          const readFlag = this._writeCmds.indexOf(cmd) !== -1 ? "readwrite" : "readonly";
+          return this.initDb().then((conn) => {
+            return new Promise((resolve2, reject) => {
+              const tx = conn.transaction(["FileStorage"], readFlag);
+              const store = tx.objectStore("FileStorage");
+              const index = store.index(indexName);
+              const req = index[cmd](...args);
+              req.onsuccess = () => resolve2(req.result);
+              req.onerror = () => reject(req.error);
+            });
+          });
+        }
+        getPath(directory, uriPath) {
+          const cleanedUriPath = uriPath !== void 0 ? uriPath.replace(/^[/]+|[/]+$/g, "") : "";
+          let fsPath = "";
+          if (directory !== void 0)
+            fsPath += "/" + directory;
+          if (uriPath !== "")
+            fsPath += "/" + cleanedUriPath;
+          return fsPath;
+        }
+        async clear() {
+          const conn = await this.initDb();
+          const tx = conn.transaction(["FileStorage"], "readwrite");
+          const store = tx.objectStore("FileStorage");
+          store.clear();
+        }
+        /**
+         * Read a file from disk
+         * @param options options for the file read
+         * @return a promise that resolves with the read file data result
+         */
+        async readFile(options) {
+          const path = this.getPath(options.directory, options.path);
+          const entry = await this.dbRequest("get", [path]);
+          if (entry === void 0)
+            throw Error("File does not exist.");
+          return { data: entry.content ? entry.content : "" };
+        }
+        /**
+         * Write a file to disk in the specified location on device
+         * @param options options for the file write
+         * @return a promise that resolves with the file write result
+         */
+        async writeFile(options) {
+          const path = this.getPath(options.directory, options.path);
+          let data = options.data;
+          const encoding = options.encoding;
+          const doRecursive = options.recursive;
+          const occupiedEntry = await this.dbRequest("get", [path]);
+          if (occupiedEntry && occupiedEntry.type === "directory")
+            throw Error("The supplied path is a directory.");
+          const parentPath = path.substr(0, path.lastIndexOf("/"));
+          const parentEntry = await this.dbRequest("get", [parentPath]);
+          if (parentEntry === void 0) {
+            const subDirIndex = parentPath.indexOf("/", 1);
+            if (subDirIndex !== -1) {
+              const parentArgPath = parentPath.substr(subDirIndex);
+              await this.mkdir({
+                path: parentArgPath,
+                directory: options.directory,
+                recursive: doRecursive
+              });
+            }
+          }
+          if (!encoding && !(data instanceof Blob)) {
+            data = data.indexOf(",") >= 0 ? data.split(",")[1] : data;
+            if (!this.isBase64String(data))
+              throw Error("The supplied data is not valid base64 content.");
+          }
+          const now = Date.now();
+          const pathObj = {
+            path,
+            folder: parentPath,
+            type: "file",
+            size: data instanceof Blob ? data.size : data.length,
+            ctime: now,
+            mtime: now,
+            content: data
+          };
+          await this.dbRequest("put", [pathObj]);
+          return {
+            uri: pathObj.path
+          };
+        }
+        /**
+         * Append to a file on disk in the specified location on device
+         * @param options options for the file append
+         * @return a promise that resolves with the file write result
+         */
+        async appendFile(options) {
+          const path = this.getPath(options.directory, options.path);
+          let data = options.data;
+          const encoding = options.encoding;
+          const parentPath = path.substr(0, path.lastIndexOf("/"));
+          const now = Date.now();
+          let ctime = now;
+          const occupiedEntry = await this.dbRequest("get", [path]);
+          if (occupiedEntry && occupiedEntry.type === "directory")
+            throw Error("The supplied path is a directory.");
+          const parentEntry = await this.dbRequest("get", [parentPath]);
+          if (parentEntry === void 0) {
+            const subDirIndex = parentPath.indexOf("/", 1);
+            if (subDirIndex !== -1) {
+              const parentArgPath = parentPath.substr(subDirIndex);
+              await this.mkdir({
+                path: parentArgPath,
+                directory: options.directory,
+                recursive: true
+              });
+            }
+          }
+          if (!encoding && !this.isBase64String(data))
+            throw Error("The supplied data is not valid base64 content.");
+          if (occupiedEntry !== void 0) {
+            if (occupiedEntry.content instanceof Blob) {
+              throw Error("The occupied entry contains a Blob object which cannot be appended to.");
+            }
+            if (occupiedEntry.content !== void 0 && !encoding) {
+              data = btoa(atob(occupiedEntry.content) + atob(data));
+            } else {
+              data = occupiedEntry.content + data;
+            }
+            ctime = occupiedEntry.ctime;
+          }
+          const pathObj = {
+            path,
+            folder: parentPath,
+            type: "file",
+            size: data.length,
+            ctime,
+            mtime: now,
+            content: data
+          };
+          await this.dbRequest("put", [pathObj]);
+        }
+        /**
+         * Delete a file from disk
+         * @param options options for the file delete
+         * @return a promise that resolves with the deleted file data result
+         */
+        async deleteFile(options) {
+          const path = this.getPath(options.directory, options.path);
+          const entry = await this.dbRequest("get", [path]);
+          if (entry === void 0)
+            throw Error("File does not exist.");
+          const entries = await this.dbIndexRequest("by_folder", "getAllKeys", [IDBKeyRange.only(path)]);
+          if (entries.length !== 0)
+            throw Error("Folder is not empty.");
+          await this.dbRequest("delete", [path]);
+        }
+        /**
+         * Create a directory.
+         * @param options options for the mkdir
+         * @return a promise that resolves with the mkdir result
+         */
+        async mkdir(options) {
+          const path = this.getPath(options.directory, options.path);
+          const doRecursive = options.recursive;
+          const parentPath = path.substr(0, path.lastIndexOf("/"));
+          const depth = (path.match(/\//g) || []).length;
+          const parentEntry = await this.dbRequest("get", [parentPath]);
+          const occupiedEntry = await this.dbRequest("get", [path]);
+          if (depth === 1)
+            throw Error("Cannot create Root directory");
+          if (occupiedEntry !== void 0)
+            throw Error("Current directory does already exist.");
+          if (!doRecursive && depth !== 2 && parentEntry === void 0)
+            throw Error("Parent directory must exist");
+          if (doRecursive && depth !== 2 && parentEntry === void 0) {
+            const parentArgPath = parentPath.substr(parentPath.indexOf("/", 1));
+            await this.mkdir({
+              path: parentArgPath,
+              directory: options.directory,
+              recursive: doRecursive
+            });
+          }
+          const now = Date.now();
+          const pathObj = {
+            path,
+            folder: parentPath,
+            type: "directory",
+            size: 0,
+            ctime: now,
+            mtime: now
+          };
+          await this.dbRequest("put", [pathObj]);
+        }
+        /**
+         * Remove a directory
+         * @param options the options for the directory remove
+         */
+        async rmdir(options) {
+          const { path, directory, recursive } = options;
+          const fullPath = this.getPath(directory, path);
+          const entry = await this.dbRequest("get", [fullPath]);
+          if (entry === void 0)
+            throw Error("Folder does not exist.");
+          if (entry.type !== "directory")
+            throw Error("Requested path is not a directory");
+          const readDirResult = await this.readdir({ path, directory });
+          if (readDirResult.files.length !== 0 && !recursive)
+            throw Error("Folder is not empty");
+          for (const entry2 of readDirResult.files) {
+            const entryPath = `${path}/${entry2.name}`;
+            const entryObj = await this.stat({ path: entryPath, directory });
+            if (entryObj.type === "file") {
+              await this.deleteFile({ path: entryPath, directory });
+            } else {
+              await this.rmdir({ path: entryPath, directory, recursive });
+            }
+          }
+          await this.dbRequest("delete", [fullPath]);
+        }
+        /**
+         * Return a list of files from the directory (not recursive)
+         * @param options the options for the readdir operation
+         * @return a promise that resolves with the readdir directory listing result
+         */
+        async readdir(options) {
+          const path = this.getPath(options.directory, options.path);
+          const entry = await this.dbRequest("get", [path]);
+          if (options.path !== "" && entry === void 0)
+            throw Error("Folder does not exist.");
+          const entries = await this.dbIndexRequest("by_folder", "getAllKeys", [IDBKeyRange.only(path)]);
+          const files = await Promise.all(entries.map(async (e) => {
+            let subEntry = await this.dbRequest("get", [e]);
+            if (subEntry === void 0) {
+              subEntry = await this.dbRequest("get", [e + "/"]);
+            }
+            return {
+              name: e.substring(path.length + 1),
+              type: subEntry.type,
+              size: subEntry.size,
+              ctime: subEntry.ctime,
+              mtime: subEntry.mtime,
+              uri: subEntry.path
+            };
+          }));
+          return { files };
+        }
+        /**
+         * Return full File URI for a path and directory
+         * @param options the options for the stat operation
+         * @return a promise that resolves with the file stat result
+         */
+        async getUri(options) {
+          const path = this.getPath(options.directory, options.path);
+          let entry = await this.dbRequest("get", [path]);
+          if (entry === void 0) {
+            entry = await this.dbRequest("get", [path + "/"]);
+          }
+          return {
+            uri: (entry === null || entry === void 0 ? void 0 : entry.path) || path
+          };
+        }
+        /**
+         * Return data about a file
+         * @param options the options for the stat operation
+         * @return a promise that resolves with the file stat result
+         */
+        async stat(options) {
+          const path = this.getPath(options.directory, options.path);
+          let entry = await this.dbRequest("get", [path]);
+          if (entry === void 0) {
+            entry = await this.dbRequest("get", [path + "/"]);
+          }
+          if (entry === void 0)
+            throw Error("Entry does not exist.");
+          return {
+            name: entry.path.substring(path.length + 1),
+            type: entry.type,
+            size: entry.size,
+            ctime: entry.ctime,
+            mtime: entry.mtime,
+            uri: entry.path
+          };
+        }
+        /**
+         * Rename a file or directory
+         * @param options the options for the rename operation
+         * @return a promise that resolves with the rename result
+         */
+        async rename(options) {
+          await this._copy(options, true);
+          return;
+        }
+        /**
+         * Copy a file or directory
+         * @param options the options for the copy operation
+         * @return a promise that resolves with the copy result
+         */
+        async copy(options) {
+          return this._copy(options, false);
+        }
+        async requestPermissions() {
+          return { publicStorage: "granted" };
+        }
+        async checkPermissions() {
+          return { publicStorage: "granted" };
+        }
+        /**
+         * Function that can perform a copy or a rename
+         * @param options the options for the rename operation
+         * @param doRename whether to perform a rename or copy operation
+         * @return a promise that resolves with the result
+         */
+        async _copy(options, doRename = false) {
+          let { toDirectory } = options;
+          const { to, from, directory: fromDirectory } = options;
+          if (!to || !from) {
+            throw Error("Both to and from must be provided");
+          }
+          if (!toDirectory) {
+            toDirectory = fromDirectory;
+          }
+          const fromPath = this.getPath(fromDirectory, from);
+          const toPath = this.getPath(toDirectory, to);
+          if (fromPath === toPath) {
+            return {
+              uri: toPath
+            };
+          }
+          if (isPathParent(fromPath, toPath)) {
+            throw Error("To path cannot contain the from path");
+          }
+          let toObj;
+          try {
+            toObj = await this.stat({
+              path: to,
+              directory: toDirectory
+            });
+          } catch (e) {
+            const toPathComponents = to.split("/");
+            toPathComponents.pop();
+            const toPath2 = toPathComponents.join("/");
+            if (toPathComponents.length > 0) {
+              const toParentDirectory = await this.stat({
+                path: toPath2,
+                directory: toDirectory
+              });
+              if (toParentDirectory.type !== "directory") {
+                throw new Error("Parent directory of the to path is a file");
+              }
+            }
+          }
+          if (toObj && toObj.type === "directory") {
+            throw new Error("Cannot overwrite a directory with a file");
+          }
+          const fromObj = await this.stat({
+            path: from,
+            directory: fromDirectory
+          });
+          const updateTime = async (path, ctime2, mtime) => {
+            const fullPath = this.getPath(toDirectory, path);
+            const entry = await this.dbRequest("get", [fullPath]);
+            entry.ctime = ctime2;
+            entry.mtime = mtime;
+            await this.dbRequest("put", [entry]);
+          };
+          const ctime = fromObj.ctime ? fromObj.ctime : Date.now();
+          switch (fromObj.type) {
+            // The "from" object is a file
+            case "file": {
+              const file = await this.readFile({
+                path: from,
+                directory: fromDirectory
+              });
+              if (doRename) {
+                await this.deleteFile({
+                  path: from,
+                  directory: fromDirectory
+                });
+              }
+              let encoding;
+              if (!(file.data instanceof Blob) && !this.isBase64String(file.data)) {
+                encoding = Encoding.UTF8;
+              }
+              const writeResult = await this.writeFile({
+                path: to,
+                directory: toDirectory,
+                data: file.data,
+                encoding
+              });
+              if (doRename) {
+                await updateTime(to, ctime, fromObj.mtime);
+              }
+              return writeResult;
+            }
+            case "directory": {
+              if (toObj) {
+                throw Error("Cannot move a directory over an existing object");
+              }
+              try {
+                await this.mkdir({
+                  path: to,
+                  directory: toDirectory,
+                  recursive: false
+                });
+                if (doRename) {
+                  await updateTime(to, ctime, fromObj.mtime);
+                }
+              } catch (e) {
+              }
+              const contents = (await this.readdir({
+                path: from,
+                directory: fromDirectory
+              })).files;
+              for (const filename of contents) {
+                await this._copy({
+                  from: `${from}/${filename.name}`,
+                  to: `${to}/${filename.name}`,
+                  directory: fromDirectory,
+                  toDirectory
+                }, doRename);
+              }
+              if (doRename) {
+                await this.rmdir({
+                  path: from,
+                  directory: fromDirectory
+                });
+              }
+            }
+          }
+          return {
+            uri: toPath
+          };
+        }
+        isBase64String(str) {
+          try {
+            return btoa(atob(str)) == str;
+          } catch (err) {
+            return false;
+          }
+        }
+      };
+      FilesystemWeb._debug = true;
+    }
+  });
+
+  // node_modules/@capacitor/share/dist/esm/web.js
+  var web_exports2 = {};
+  __export(web_exports2, {
+    ShareWeb: () => ShareWeb
+  });
+  var ShareWeb;
+  var init_web2 = __esm({
+    "node_modules/@capacitor/share/dist/esm/web.js"() {
+      init_dist();
+      ShareWeb = class extends WebPlugin {
+        async canShare() {
+          if (typeof navigator === "undefined" || !navigator.share) {
+            return { value: false };
+          } else {
+            return { value: true };
+          }
+        }
+        async share(options) {
+          if (typeof navigator === "undefined" || !navigator.share) {
+            throw this.unavailable("Share API not available in this browser");
+          }
+          await navigator.share({
+            title: options.title,
+            text: options.text,
+            url: options.url
+          });
+          return {};
+        }
+      };
+    }
+  });
+
+  // node_modules/@capacitor/local-notifications/dist/esm/definitions.js
+  var Weekday;
+  var init_definitions2 = __esm({
+    "node_modules/@capacitor/local-notifications/dist/esm/definitions.js"() {
+      (function(Weekday2) {
+        Weekday2[Weekday2["Sunday"] = 1] = "Sunday";
+        Weekday2[Weekday2["Monday"] = 2] = "Monday";
+        Weekday2[Weekday2["Tuesday"] = 3] = "Tuesday";
+        Weekday2[Weekday2["Wednesday"] = 4] = "Wednesday";
+        Weekday2[Weekday2["Thursday"] = 5] = "Thursday";
+        Weekday2[Weekday2["Friday"] = 6] = "Friday";
+        Weekday2[Weekday2["Saturday"] = 7] = "Saturday";
+      })(Weekday || (Weekday = {}));
+    }
+  });
+
+  // node_modules/@capacitor/local-notifications/dist/esm/web.js
+  var web_exports3 = {};
+  __export(web_exports3, {
+    LocalNotificationsWeb: () => LocalNotificationsWeb
+  });
+  var LocalNotificationsWeb;
+  var init_web3 = __esm({
+    "node_modules/@capacitor/local-notifications/dist/esm/web.js"() {
+      init_dist();
+      LocalNotificationsWeb = class extends WebPlugin {
+        constructor() {
+          super(...arguments);
+          this.pending = [];
+          this.deliveredNotifications = [];
+          this.hasNotificationSupport = () => {
+            if (!("Notification" in window) || !Notification.requestPermission) {
+              return false;
+            }
+            if (Notification.permission !== "granted") {
+              try {
+                new Notification("");
+              } catch (e) {
+                if (e instanceof Error && e.name === "TypeError") {
+                  return false;
+                }
+              }
+            }
+            return true;
+          };
+        }
+        async getDeliveredNotifications() {
+          const deliveredSchemas = [];
+          for (const notification of this.deliveredNotifications) {
+            const deliveredSchema = {
+              title: notification.title,
+              id: parseInt(notification.tag),
+              body: notification.body
+            };
+            deliveredSchemas.push(deliveredSchema);
+          }
+          return {
+            notifications: deliveredSchemas
+          };
+        }
+        async removeDeliveredNotifications(delivered) {
+          for (const toRemove of delivered.notifications) {
+            const found = this.deliveredNotifications.find((n) => n.tag === String(toRemove.id));
+            found === null || found === void 0 ? void 0 : found.close();
+            this.deliveredNotifications = this.deliveredNotifications.filter(() => !found);
+          }
+        }
+        async removeDeliveredNotificationsById(options) {
+          for (const id of options.ids) {
+            const found = this.deliveredNotifications.find((n) => n.tag === String(id));
+            found === null || found === void 0 ? void 0 : found.close();
+            this.deliveredNotifications = this.deliveredNotifications.filter((n) => n !== found);
+          }
+        }
+        async removeAllDeliveredNotifications() {
+          for (const notification of this.deliveredNotifications) {
+            notification.close();
+          }
+          this.deliveredNotifications = [];
+        }
+        async getByIds(options) {
+          const ids = options.ids.map((id) => String(id));
+          const scheduled = this.pending.filter((n) => ids.includes(String(n.id)));
+          const delivered = this.deliveredNotifications.filter((n) => ids.includes(n.tag)).map((n) => this.deliveredToSchema(n));
+          return { notifications: [...scheduled, ...delivered] };
+        }
+        async getAll(options) {
+          const scheduled = [...this.pending];
+          const delivered = this.deliveredNotifications.map((n) => this.deliveredToSchema(n));
+          if ((options === null || options === void 0 ? void 0 : options.state) === "SCHEDULED") {
+            return { notifications: scheduled };
+          }
+          if ((options === null || options === void 0 ? void 0 : options.state) === "TRIGGERED") {
+            return { notifications: delivered };
+          }
+          return { notifications: [...scheduled, ...delivered] };
+        }
+        deliveredToSchema(notification) {
+          return {
+            title: notification.title,
+            id: parseInt(notification.tag),
+            body: notification.body
+          };
+        }
+        async createChannel() {
+          throw this.unimplemented("Not implemented on web.");
+        }
+        async deleteChannel() {
+          throw this.unimplemented("Not implemented on web.");
+        }
+        async listChannels() {
+          throw this.unimplemented("Not implemented on web.");
+        }
+        async schedule(options) {
+          if (!this.hasNotificationSupport()) {
+            throw this.unavailable("Notifications not supported in this browser.");
+          }
+          for (const notification of options.notifications) {
+            this.sendNotification(notification);
+          }
+          return {
+            notifications: options.notifications.map((notification) => ({
+              id: notification.id
+            }))
+          };
+        }
+        async update(options) {
+          if (!this.hasNotificationSupport()) {
+            throw this.unavailable("Notifications not supported in this browser.");
+          }
+          const updated = [];
+          for (const notification of options.notifications) {
+            const index = this.pending.findIndex((n) => n.id === notification.id);
+            if (index === -1) {
+              continue;
+            }
+            this.pending.splice(index, 1);
+            this.sendNotification(notification);
+            updated.push(notification);
+          }
+          return {
+            notifications: updated.map((notification) => ({ id: notification.id }))
+          };
+        }
+        async getPending() {
+          return {
+            notifications: this.pending
+          };
+        }
+        async cancelAll() {
+          this.pending = [];
+        }
+        async registerActionTypes() {
+          throw this.unimplemented("Not implemented on web.");
+        }
+        async cancel(pending) {
+          this.pending = this.pending.filter((notification) => !pending.notifications.find((n) => n.id === notification.id));
+        }
+        async areEnabled() {
+          const { display } = await this.checkPermissions();
+          return {
+            value: display === "granted"
+          };
+        }
+        async changeExactNotificationSetting() {
+          throw this.unimplemented("Not implemented on web.");
+        }
+        async checkExactNotificationSetting() {
+          throw this.unimplemented("Not implemented on web.");
+        }
+        async requestPermissions() {
+          if (!this.hasNotificationSupport()) {
+            throw this.unavailable("Notifications not supported in this browser.");
+          }
+          const display = this.transformNotificationPermission(await Notification.requestPermission());
+          return { display };
+        }
+        async checkPermissions() {
+          if (!this.hasNotificationSupport()) {
+            throw this.unavailable("Notifications not supported in this browser.");
+          }
+          const display = this.transformNotificationPermission(Notification.permission);
+          return { display };
+        }
+        transformNotificationPermission(permission) {
+          switch (permission) {
+            case "granted":
+              return "granted";
+            case "denied":
+              return "denied";
+            default:
+              return "prompt";
+          }
+        }
+        sendPending() {
+          var _a;
+          const toRemove = [];
+          const now = (/* @__PURE__ */ new Date()).getTime();
+          for (const notification of this.pending) {
+            if (((_a = notification.schedule) === null || _a === void 0 ? void 0 : _a.at) && notification.schedule.at.getTime() <= now) {
+              this.buildNotification(notification);
+              toRemove.push(notification);
+            }
+          }
+          this.pending = this.pending.filter((notification) => !toRemove.find((n) => n === notification));
+        }
+        sendNotification(notification) {
+          var _a;
+          if ((_a = notification.schedule) === null || _a === void 0 ? void 0 : _a.at) {
+            const diff = notification.schedule.at.getTime() - (/* @__PURE__ */ new Date()).getTime();
+            this.pending.push(notification);
+            setTimeout(() => {
+              this.sendPending();
+            }, diff);
+            return;
+          }
+          this.buildNotification(notification);
+        }
+        buildNotification(notification) {
+          const localNotification = new Notification(notification.title, {
+            body: notification.body,
+            tag: String(notification.id)
+          });
+          localNotification.addEventListener("click", this.onClick.bind(this, notification), false);
+          localNotification.addEventListener("show", this.onShow.bind(this, notification), false);
+          localNotification.addEventListener("close", () => {
+            this.deliveredNotifications = this.deliveredNotifications.filter(() => !this);
+          }, false);
+          this.deliveredNotifications.push(localNotification);
+          return localNotification;
+        }
+        onClick(notification) {
+          const data = {
+            actionId: "tap",
+            notification
+          };
+          this.notifyListeners("localNotificationActionPerformed", data);
+        }
+        onShow(notification) {
+          this.notifyListeners("localNotificationReceived", notification);
+        }
+      };
+    }
+  });
+
+  // node_modules/@capacitor/local-notifications/dist/esm/index.js
+  var esm_exports = {};
+  __export(esm_exports, {
+    LocalNotifications: () => LocalNotifications,
+    Weekday: () => Weekday
+  });
+  var LocalNotifications;
+  var init_esm = __esm({
+    "node_modules/@capacitor/local-notifications/dist/esm/index.js"() {
+      init_dist();
+      init_definitions2();
+      LocalNotifications = registerPlugin("LocalNotifications", {
+        web: () => Promise.resolve().then(() => (init_web3(), web_exports3)).then((m) => new m.LocalNotificationsWeb())
+      });
+    }
+  });
+
+  // src/js/core.js
+  var HUMORES = [
+    { id: "rad", nome: "\xD3timo", cor: "#1fb89a", nota: 5 },
+    { id: "good", nome: "Bom", cor: "#7ac943", nota: 4 },
+    { id: "meh", nome: "M\xE9dio", cor: "#4a9be8", nota: 3 },
+    { id: "bad", nome: "Ruim", cor: "#f5a623", nota: 2 },
+    { id: "awful", nome: "P\xE9ssimo", cor: "#e8453c", nota: 1 }
+  ];
+  function estadoInicial() {
+    return {
+      schema: "diario.v1",
+      humores: structuredClone(HUMORES),
+      grupos: [
+        { id: "g_sono", nome: "Sono", atividades: [{ id: "a_sono_bom", nome: "sono bom", icone: "\u{1F634}" }, { id: "a_sono_ruim", nome: "sono ruim", icone: "\u{1F971}" }] },
+        { id: "g_saude", nome: "Sa\xFAde", atividades: [{ id: "a_treino", nome: "academia", icone: "\u{1F3CB}\uFE0F" }, { id: "a_cardio", nome: "cardio", icone: "\u{1F3C3}" }, { id: "a_agua", nome: "bebi \xE1gua", icone: "\u{1F4A7}" }] },
+        { id: "g_social", nome: "Social", atividades: [{ id: "a_familia", nome: "fam\xEDlia", icone: "\u{1F46A}" }, { id: "a_amigos", nome: "amigos", icone: "\u{1F9D1}\u200D\u{1F91D}\u200D\u{1F9D1}" }, { id: "a_sozinho", nome: "sozinho", icone: "\u{1F9CD}" }] },
+        { id: "g_trabalho", nome: "Trabalho", atividades: [{ id: "a_trabalho", nome: "trabalho", icone: "\u{1F4BC}" }, { id: "a_estudo", nome: "estudo", icone: "\u{1F4DA}" }] }
+      ],
+      escalas: [{ id: "s_energia", nome: "Energia", min: 1, max: 10 }],
+      entradas: [],
+      eventos: [],
+      // linha do tempo de outros apps (WorkoutPro etc.), ver integracoes.md
+      modelos: [{ id: "m1", nome: "Gratid\xE3o", texto: "Hoje sou grato por:\n1. \n2. \n3. " }, { id: "m2", nome: "Reflex\xE3o da noite", texto: "O que aconteceu hoje:\nComo me senti:\nO que aprendi:" }],
+      config: { lembrete: null }
+    };
+  }
+  var uid = (p = "x") => p + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-3);
+  var pad = (n) => String(n).padStart(2, "0");
+  var hoje = (d = /* @__PURE__ */ new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  var agora = (d = /* @__PURE__ */ new Date()) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  var DIAS = ["domingo", "segunda", "ter\xE7a", "quarta", "quinta", "sexta", "s\xE1bado"];
+  var diaSemana = (data) => (/* @__PURE__ */ new Date(data + "T12:00:00")).getDay();
+  var notaDe = (est2, id) => est2.humores.find((h2) => h2.id === id)?.nota ?? 3;
+  var ordenar = (es) => [...es].sort((a, b) => (b.data + b.hora).localeCompare(a.data + a.hora));
+  var chave = (e) => e.data + " " + e.hora;
+  function salvarEntrada(est2, e) {
+    const i = est2.entradas.findIndex((x) => x.id === e.id || chave(x) === chave(e));
+    if (i >= 0) est2.entradas[i] = { ...est2.entradas[i], ...e, id: est2.entradas[i].id };
+    else est2.entradas.push({ id: uid("e"), favorito: false, atividades: [], escalas: {}, nota: "", ...e });
+  }
+  function nomeAtividade(est2, id) {
+    for (const g of est2.grupos) {
+      const a = g.atividades.find((x) => x.id === id);
+      if (a) return a.nome;
+    }
+    return id;
+  }
+  var grupoDe = (est2, id) => est2.grupos.find((g) => g.atividades.some((a) => a.id === id));
+  function mediaPorDiaSemana(est2, entradas = est2.entradas) {
+    const s2 = Array(7).fill(0), n = Array(7).fill(0);
+    for (const e of entradas) {
+      const d = diaSemana(e.data);
+      s2[d] += notaDe(est2, e.humor);
+      n[d]++;
+    }
+    return s2.map((v, i) => n[i] ? v / n[i] : null);
+  }
+  function contagemAtividades(entradas) {
+    const m = /* @__PURE__ */ new Map();
+    for (const e of entradas) for (const a of e.atividades) m.set(a, (m.get(a) || 0) + 1);
+    return [...m].sort((a, b) => b[1] - a[1]);
+  }
+  function contagemGrupos(est2, entradas) {
+    const m = /* @__PURE__ */ new Map();
+    for (const e of entradas) for (const a of e.atividades) {
+      const g = grupoDe(est2, a);
+      if (g) m.set(g.id, (m.get(g.id) || 0) + 1);
+    }
+    return [...m].sort((a, b) => b[1] - a[1]);
+  }
+  function juntos(entradas, { humor, atividade }) {
+    const alvo = entradas.filter((e) => humor ? e.humor === humor : e.atividades.includes(atividade));
+    const m = /* @__PURE__ */ new Map();
+    for (const e of alvo) for (const a of e.atividades) if (a !== atividade) m.set(a, (m.get(a) || 0) + 1);
+    return { total: alvo.length, lista: [...m].sort((a, b) => b[1] - a[1]) };
+  }
+  function sequencias(entradas, ref = hoje()) {
+    const dias = [...new Set(entradas.map((e) => e.data))].sort();
+    let maior = 0, atual = 0, ant = null;
+    for (const d of dias) {
+      atual = ant && Math.round((new Date(d) - new Date(ant)) / 864e5) === 1 ? atual + 1 : 1;
+      maior = Math.max(maior, atual);
+      ant = d;
+    }
+    const ontem = hoje(new Date((/* @__PURE__ */ new Date(ref + "T12:00:00")).getTime() - 864e5));
+    const viva = ant === ref || ant === ontem;
+    return { atual: viva ? atual : 0, maior };
+  }
+  function serieDoMes(est2, ym) {
+    var _a;
+    const por = {};
+    for (const e of est2.entradas) if (e.data.startsWith(ym)) (por[_a = +e.data.slice(8)] || (por[_a] = [])).push(notaDe(est2, e.humor));
+    return Object.entries(por).map(([d, v]) => [+d, v.reduce((a, b) => a + b, 0) / v.length]);
+  }
+  function mediaEscala(entradas, escalaId) {
+    const v = entradas.map((e) => e.escalas?.[escalaId]).filter((x) => typeof x === "number");
+    return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+  }
+  function contagemHumores(entradas) {
+    const m = {};
+    for (const e of entradas) m[e.humor] = (m[e.humor] || 0) + 1;
+    return m;
+  }
+  var slug = (s2) => s2.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+  var q = (s2) => JSON.stringify(String(s2));
+  function entradaParaMarkdown(est2, e) {
+    var _a;
+    const por = {};
+    for (const id of e.atividades) {
+      const g = grupoDe(est2, id);
+      (por[_a = g ? slug(g.nome) : "outras"] || (por[_a] = [])).push(nomeAtividade(est2, id));
+    }
+    const L = ["---", `data: ${e.data}`, `hora: ${q(e.hora)}`, `dia_semana: ${DIAS[diaSemana(e.data)]}`, `humor: ${e.humor}`, `humor_nota: ${notaDe(est2, e.humor)}`];
+    for (const s2 of est2.escalas) if (typeof e.escalas?.[s2.id] === "number") L.push(`${slug(s2.nome)}: ${e.escalas[s2.id]}`);
+    for (const [k, v] of Object.entries(por)) L.push(`${k}: [${v.map(q).join(", ")}]`);
+    L.push(`tags_originais: [${e.atividades.map((id) => q(nomeAtividade(est2, id))).join(", ")}]`, `favorito: ${!!e.favorito}`, "fonte: diario_app", "---");
+    if (e.nota?.trim()) L.push("## Relato (ditado, original sem edi\xE7\xE3o)", e.nota);
+    return L.join("\n") + "\n";
+  }
+  var nomeArquivo = (e) => `${e.data}_${e.hora.replace(":", "")}.md`;
+  var csvCel = (s2) => `"${String(s2 ?? "").replace(/"/g, '""')}"`;
+  function paraCSV(est2) {
+    const L = ["full_date,date,weekday,time,mood,activities,scales,note_title,note"];
+    for (const e of ordenar(est2.entradas)) {
+      const esc = est2.escalas.filter((s2) => typeof e.escalas?.[s2.id] === "number").map((s2) => `${s2.nome}: ${e.escalas[s2.id]}/${s2.max} points`).join(" | ");
+      L.push([e.data, e.data, DIAS[diaSemana(e.data)], e.hora, e.humor, e.atividades.map((a) => nomeAtividade(est2, a)).join(" | "), esc, "", e.nota].map(csvCel).join(","));
+    }
+    return L.join("\n") + "\n";
+  }
+  function parseCSV(txt) {
+    const rows = [];
+    let r = [], c = "", asp = false;
+    for (let i = 0; i < txt.length; i++) {
+      const ch = txt[i];
+      if (asp) {
+        if (ch === '"') {
+          if (txt[i + 1] === '"') {
+            c += '"';
+            i++;
+          } else asp = false;
+        } else c += ch;
+      } else if (ch === '"') asp = true;
+      else if (ch === ",") {
+        r.push(c);
+        c = "";
+      } else if (ch === "\n" || ch === "\r") {
+        if (ch === "\r" && txt[i + 1] === "\n") i++;
+        r.push(c);
+        c = "";
+        rows.push(r);
+        r = [];
+      } else c += ch;
+    }
+    if (c || r.length) {
+      r.push(c);
+      rows.push(r);
+    }
+    return rows.filter((x) => x.length > 1 || x[0]);
+  }
+  function dataISO(s2) {
+    s2 = s2.trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(s2)) return s2.slice(0, 10);
+    const m = s2.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    return m ? `${m[3]}-${pad(+m[1])}-${pad(+m[2])}` : null;
+  }
+  function importarCSV(est2, txt) {
+    const rows = parseCSV(txt.replace(/^﻿/, ""));
+    const cab = rows.shift().map((x) => x.trim().toLowerCase());
+    const col = (n) => cab.indexOf(n);
+    let novas = 0, total = 0;
+    const ids = new Map(est2.grupos.flatMap((g) => g.atividades.map((a) => [a.nome.toLowerCase(), a.id])));
+    let imp = est2.grupos.find((g) => g.nome === "Importadas");
+    for (const r of rows) {
+      const data = dataISO(r[col("full_date")] ?? "");
+      const hora = (r[col("time")] || "").trim();
+      const humor = (r[col("mood")] || "").trim().toLowerCase();
+      if (!data || !hora || !est2.humores.some((h2) => h2.id === humor)) continue;
+      const atividades = [];
+      for (const nome of (r[col("activities")] || "").split("|").map((x) => x.trim()).filter(Boolean)) {
+        let id = ids.get(nome.toLowerCase());
+        if (!id) {
+          imp || (imp = (est2.grupos.push({ id: "g_imp", nome: "Importadas", atividades: [] }), est2.grupos.at(-1)));
+          id = uid("a");
+          imp.atividades.push({ id, nome, icone: "\u2022" });
+          ids.set(nome.toLowerCase(), id);
+        }
+        atividades.push(id);
+      }
+      const escalas = {};
+      for (const m of (r[col("scales")] || "").matchAll(/([^:|]+):\s*(\d+)/g)) {
+        const s2 = est2.escalas.find((x) => /energ/i.test(m[1]) ? /energ/i.test(x.nome) : x.nome.toLowerCase() === m[1].trim().toLowerCase());
+        if (s2) escalas[s2.id] = +m[2];
+      }
+      const antes = est2.entradas.length;
+      salvarEntrada(est2, { data, hora: hora.padStart(5, "0"), humor, atividades, escalas, nota: r[col("note")] || "" });
+      total++;
+      if (est2.entradas.length > antes) novas++;
+    }
+    return { lidas: total, novas };
+  }
+  function importarJSON(est2, obj, modo) {
+    if (obj?.schema !== "diario.v1") throw new Error("Arquivo n\xE3o \xE9 um backup do Di\xE1rio (schema diario.v1).");
+    if (modo === "substituir") return structuredClone(obj);
+    const ja = new Set(est2.entradas.map(chave));
+    for (const g of obj.grupos) if (!est2.grupos.some((x) => x.id === g.id)) est2.grupos.push(g);
+    for (const e of obj.entradas) if (!ja.has(chave(e))) est2.entradas.push(e);
+    const ev = new Set(est2.eventos.map((x) => x.id));
+    for (const e of obj.eventos || []) if (!ev.has(e.id)) est2.eventos.push(e);
+    return est2;
+  }
+  function importarEventos(est2, obj) {
+    if (obj?.schema !== "eventos.v1" || !Array.isArray(obj.eventos)) throw new Error("Arquivo n\xE3o \xE9 eventos.v1.");
+    const ja = new Set(est2.eventos.map((e) => e.id));
+    let n = 0;
+    for (const e of obj.eventos) if (e.id && e.data && e.app && e.tipo && !ja.has(e.id)) {
+      est2.eventos.push(e);
+      n++;
+    }
+    return n;
+  }
+
+  // src/js/main.js
+  init_dist();
+
+  // node_modules/@capacitor/filesystem/dist/esm/index.js
+  init_dist();
+
+  // node_modules/@capacitor/synapse/dist/synapse.mjs
+  function s(t) {
+    t.CapacitorUtils.Synapse = new Proxy(
+      {},
+      {
+        get(e, n) {
+          return new Proxy({}, {
+            get(w, o) {
+              return (c, p, r) => {
+                const i = t.Capacitor.Plugins[n];
+                if (i === void 0) {
+                  r(new Error(`Capacitor plugin ${n} not found`));
+                  return;
+                }
+                if (typeof i[o] != "function") {
+                  r(new Error(`Method ${o} not found in Capacitor plugin ${n}`));
+                  return;
+                }
+                (async () => {
+                  try {
+                    const a = await i[o](c);
+                    p(a);
+                  } catch (a) {
+                    r(a);
+                  }
+                })();
+              };
+            }
+          });
+        }
+      }
+    );
+  }
+  function u(t) {
+    t.CapacitorUtils.Synapse = new Proxy(
+      {},
+      {
+        get(e, n) {
+          return t.cordova.plugins[n];
+        }
+      }
+    );
+  }
+  function f(t = false) {
+    typeof window > "u" || (window.CapacitorUtils = window.CapacitorUtils || {}, window.Capacitor !== void 0 && !t ? s(window) : window.cordova !== void 0 && u(window));
+  }
+
+  // node_modules/@capacitor/filesystem/dist/esm/index.js
+  init_definitions();
+  var Filesystem = registerPlugin("Filesystem", {
+    web: () => Promise.resolve().then(() => (init_web(), web_exports)).then((m) => new m.FilesystemWeb())
+  });
+  f();
+
+  // node_modules/@capacitor/share/dist/esm/index.js
+  init_dist();
+  var Share = registerPlugin("Share", {
+    web: () => Promise.resolve().then(() => (init_web2(), web_exports2)).then((m) => new m.ShareWeb())
+  });
+
+  // src/js/main.js
+  var idb = () => new Promise((ok, err) => {
+    const r = indexedDB.open("diario", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("kv");
+    r.onsuccess = () => ok(r.result);
+    r.onerror = () => err(r.error);
+  });
+  var lerDB = async () => {
+    const db = await idb();
+    return new Promise((ok) => {
+      const r = db.transaction("kv").objectStore("kv").get("estado");
+      r.onsuccess = () => ok(r.result);
+    });
+  };
+  var gravarDB = async (v) => {
+    const db = await idb();
+    return new Promise((ok, err) => {
+      const t = db.transaction("kv", "readwrite");
+      t.objectStore("kv").put(v, "estado");
+      t.oncomplete = ok;
+      t.onerror = () => err(t.error);
+    });
+  };
+  var est;
+  var tela = "entradas";
+  var mes = hoje().slice(0, 7);
+  var busca = "";
+  var soFav = false;
+  var app = document.getElementById("app");
+  var salvar = () => gravarDB(est);
+  var h = (tag, at = {}, ...kids) => {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(at)) {
+      if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+      else if (k === "style" && typeof v === "object") Object.assign(el.style, v);
+      else if (v !== false && v != null) el.setAttribute(k, v === true ? "" : v);
+    }
+    for (const k of kids.flat()) if (k != null && k !== false) el.append(k.nodeType ? k : document.createTextNode(k));
+    return el;
+  };
+  var hum = (id) => est.humores.find((x) => x.id === id) || est.humores[2];
+  var MESES = ["janeiro", "fevereiro", "mar\xE7o", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+  var fmtData = (d) => {
+    const [y, m, dd] = d.split("-");
+    return `${DIAS[diaSemana(d)]}, ${+dd} de ${MESES[m - 1]}${y !== hoje().slice(0, 4) ? " de " + y : ""}`;
+  };
+  var mover = (ym, n) => {
+    const [y, m] = ym.split("-").map(Number);
+    const d = new Date(y, m - 1 + n, 1);
+    return hoje(d).slice(0, 7);
+  };
+  function rosto(id, tam = 40) {
+    const x = hum(id), n = x.nota, y = [22, 24, 28, 31, 32][5 - n] ?? 28, c = [6, 4, 0, -4, -6][5 - n] ?? 0;
+    const s2 = `<svg viewBox="0 0 48 48" width="${tam}" height="${tam}"><circle cx="24" cy="24" r="22" fill="${x.cor}"/><circle cx="17" cy="19" r="2.4" fill="#0b0f14"/><circle cx="31" cy="19" r="2.4" fill="#0b0f14"/><path d="M15 ${y} Q24 ${y + c * 2} 33 ${y}" stroke="#0b0f14" stroke-width="3" fill="none" stroke-linecap="round"/></svg>`;
+    const w = h("span", { class: "rosto" });
+    w.innerHTML = s2;
+    return w;
+  }
+  var aviso = (t) => {
+    const a = h("div", { class: "toast" }, t);
+    document.body.append(a);
+    setTimeout(() => a.remove(), 2600);
+  };
+  async function entregar(nome, texto, mime) {
+    if (Capacitor.isNativePlatform()) {
+      const r = await Filesystem.writeFile({ path: nome, data: texto, directory: Directory.Cache, encoding: Encoding.UTF8 });
+      await Share.share({ title: nome, url: r.uri });
+    } else {
+      const a = h("a", { href: URL.createObjectURL(new Blob([texto], { type: mime })), download: nome });
+      document.body.append(a);
+      a.click();
+      a.remove();
+    }
+  }
+  async function exportarPasta() {
+    const arq = { "estado.json": JSON.stringify(est, null, 1), "entradas.csv": paraCSV(est), "LEIAME_IA.md": LEIAME };
+    for (const e of est.entradas) arq["entradas/" + nomeArquivo(e)] = entradaParaMarkdown(est, e);
+    if (!Capacitor.isNativePlatform()) {
+      await entregar("estado.json", arq["estado.json"], "application/json");
+      return "Baixei o estado.json (a pasta completa s\xF3 no celular).";
+    }
+    for (const [p, d] of Object.entries(arq)) await Filesystem.writeFile({ path: "DiarioIA/" + p, data: d, directory: Directory.Documents, encoding: Encoding.UTF8, recursive: true });
+    return `Gravei ${est.entradas.length} entradas em Documentos/DiarioIA`;
+  }
+  var LEIAME = `# Di\xE1rio \u2014 pacote para IA
+
+Gerado pelo app Di\xE1rio (100% local). Cole/aponte esta pasta para o Claude Code, Claude, Gemini ou outro.
+
+- \`estado.json\` (schema diario.v1): fonte da verdade. humores, grupos, atividades, escalas, entradas, eventos.
+- \`entradas/AAAA-MM-DD_HHMM.md\`: uma entrada por arquivo, formato da se\xE7\xE3o 7.3 do plano. Chave \xFAnica = data+hora.
+- \`entradas.csv\`: mesmo layout do CSV do Daylio (full_date,date,weekday,time,mood,activities,scales,note_title,note).
+- Humor: rad=5, good=4, meh=3, bad=2, awful=1.
+
+Regras: o campo "Relato" \xE9 o texto original do usu\xE1rio e NUNCA deve ser editado. Resumos e insights ficam em outras pastas.
+Eventos de outros apps (WorkoutPro etc.) ficam em \`estado.json\` \u2192 \`eventos\` (contrato eventos.v1).
+`;
+  function pedirArquivo(aceita, aoLer) {
+    const i = h("input", { type: "file", accept: aceita, style: { display: "none" }, onchange: async () => {
+      const f2 = i.files[0];
+      if (f2) {
+        try {
+          await aoLer(await f2.text());
+        } catch (e) {
+          aviso("Erro: " + e.message);
+        }
+      }
+      i.remove();
+    } });
+    document.body.append(i);
+    i.click();
+  }
+  function render() {
+    app.replaceChildren(
+      h("main", {}, ({ entradas: vEntradas, stats: vStats, cal: vCal, mais: vMais }[tela] || vMais)()),
+      h("nav", {}, ...[["entradas", "Entradas"], ["stats", "Estat\xEDsticas"], ["novo", "+"], ["cal", "Calend\xE1rio"], ["mais", "Mais"]].map(([id, t]) => h("button", { class: (id === tela ? "on " : "") + (id === "novo" ? "fab" : ""), onclick: () => id === "novo" ? editar() : ir(id) }, t)))
+    );
+  }
+  var ir = (t) => {
+    tela = t;
+    render();
+  };
+  var topo = (titulo, ...dir) => h("header", {}, h("h1", {}, titulo), h("div", { class: "dir" }, ...dir));
+  var seletorMes = () => h("div", { class: "mes" }, h("button", { onclick: () => {
+    mes = mover(mes, -1);
+    render();
+  } }, "\u2039"), h("b", {}, `${MESES[+mes.slice(5) - 1]} ${mes.slice(0, 4)}`), h("button", { onclick: () => {
+    mes = mover(mes, 1);
+    render();
+  } }, "\u203A"));
+  var doMes = () => est.entradas.filter((e) => e.data.startsWith(mes));
+  function cartao(e) {
+    const x = hum(e.humor);
+    const acts = e.atividades.map((id) => h("span", { class: "chip", style: { background: x.cor + "33", color: x.cor } }, nomeAtividade(est, id)));
+    const esc = est.escalas.filter((s2) => typeof e.escalas?.[s2.id] === "number").map((s2) => h("div", { class: "escala" }, `${s2.nome} ${e.escalas[s2.id]}`, h("i", { style: { width: e.escalas[s2.id] / s2.max * 100 + "%", background: x.cor } })));
+    return h(
+      "article",
+      { class: "card" },
+      h(
+        "div",
+        { class: "cab" },
+        rosto(e.humor),
+        h("div", {}, h("b", {}, fmtData(e.data)), h("small", {}, `${x.nome} \xB7 ${e.hora}`)),
+        h("button", { class: "fav" + (e.favorito ? " on" : ""), onclick: async () => {
+          e.favorito = !e.favorito;
+          await salvar();
+          render();
+        } }, e.favorito ? "\u2605" : "\u2606"),
+        h("button", { onclick: () => editar(e) }, "\u270E")
+      ),
+      acts.length ? h("div", { class: "chips" }, acts) : null,
+      esc,
+      e.nota ? h("p", { class: "nota", style: { borderColor: x.cor } }, e.nota) : null
+    );
+  }
+  function vEntradas() {
+    const t = busca.toLowerCase();
+    let lista = ordenar(est.entradas).filter((e) => (!soFav || e.favorito) && (!t || e.nota.toLowerCase().includes(t) || e.atividades.some((a) => nomeAtividade(est, a).toLowerCase().includes(t))));
+    const ult = ordenar(est.entradas)[0];
+    const dias = ult ? Math.round((new Date(hoje()) - new Date(ult.data)) / 864e5) : null;
+    const caixa = h("input", { type: "search", placeholder: "Buscar em notas e atividades\u2026", value: busca, oninput: (ev) => {
+      busca = ev.target.value;
+      const p = ev.target.selectionStart;
+      render();
+      const n = document.querySelector("input[type=search]");
+      n.focus();
+      n.setSelectionRange(p, p);
+    } });
+    return h(
+      "div",
+      {},
+      topo("Entradas", h("button", { class: soFav ? "on" : "", onclick: () => {
+        soFav = !soFav;
+        render();
+      } }, "\u2605 Favoritas")),
+      caixa,
+      h("section", { class: "como" }, h("b", {}, "Como voc\xEA est\xE1?"), h("div", { class: "humores" }, est.humores.map((x) => h("button", { onclick: () => editar(null, x.id), "aria-label": x.nome }, rosto(x.id, 46))))),
+      dias > 0 ? h("p", { class: "muted" }, `${dias} dia${dias > 1 ? "s" : ""} desde a \xFAltima entrada`) : null,
+      lista.length ? lista.map(cartao) : h("p", { class: "vazio" }, est.entradas.length ? "Nada encontrado." : "Nenhuma entrada ainda. Toque num rosto para come\xE7ar.")
+    );
+  }
+  function editar(orig, humorIni, dataIni) {
+    const e = orig ? structuredClone(orig) : { data: dataIni || hoje(), hora: agora(), humor: humorIni || null, atividades: [], escalas: {}, nota: "" };
+    let etapa = humorIni || orig ? 2 : 1;
+    const sheet = h("div", { class: "sheet" });
+    document.body.append(sheet);
+    const fechar = () => sheet.remove();
+    const desenhar = () => {
+      if (etapa === 1) {
+        sheet.replaceChildren(
+          topo("Como voc\xEA est\xE1?", h("button", { onclick: fechar }, "\u2715")),
+          h("div", { class: "quando" }, h("input", { type: "date", value: e.data, onchange: (ev) => e.data = ev.target.value }), h("input", { type: "time", value: e.hora, onchange: (ev) => e.hora = ev.target.value })),
+          h("div", { class: "humores grande" }, est.humores.map((x) => h("button", { class: e.humor === x.id ? "on" : "", onclick: () => {
+            e.humor = x.id;
+            desenhar();
+          } }, rosto(x.id, 56), h("small", {}, x.nome)))),
+          h("button", { class: "primario", disabled: !e.humor, onclick: () => {
+            etapa = 2;
+            desenhar();
+          } }, "Continuar")
+        );
+        return;
+      }
+      const cor = hum(e.humor).cor;
+      sheet.replaceChildren(
+        topo("O que voc\xEA fez?", h("button", { onclick: () => {
+          etapa = 1;
+          desenhar();
+        } }, rosto(e.humor, 28)), h("button", { onclick: fechar }, "\u2715")),
+        h(
+          "div",
+          { class: "corpo" },
+          est.grupos.map((g) => h("section", {}, h("h3", {}, g.nome), h("div", { class: "tiles" }, g.atividades.map((a) => h("button", { class: "tile" + (e.atividades.includes(a.id) ? " on" : ""), style: e.atividades.includes(a.id) ? { background: cor + "33", borderColor: cor } : {}, onclick: () => {
+            e.atividades = e.atividades.includes(a.id) ? e.atividades.filter((x) => x !== a.id) : [...e.atividades, a.id];
+            desenhar();
+          } }, h("span", {}, a.icone), a.nome))))),
+          est.escalas.map((s2) => h(
+            "section",
+            {},
+            h("h3", {}, `${s2.nome} (${s2.min}\u2013${s2.max})`),
+            h("input", { type: "range", min: s2.min, max: s2.max, value: e.escalas[s2.id] ?? Math.round((s2.min + s2.max) / 2), oninput: (ev) => {
+              e.escalas[s2.id] = +ev.target.value;
+              ev.target.nextSibling.textContent = ev.target.value;
+            } }),
+            h("output", {}, e.escalas[s2.id] ?? "\u2014"),
+            e.escalas[s2.id] != null ? h("button", { class: "link", onclick: () => {
+              delete e.escalas[s2.id];
+              desenhar();
+            } }, "limpar") : null
+          )),
+          h(
+            "section",
+            {},
+            h("h3", {}, "Nota"),
+            est.modelos.length ? h("div", { class: "chips" }, est.modelos.map((m) => h("button", { class: "chip", onclick: () => {
+              e.nota = (e.nota ? e.nota + "\n\n" : "") + m.texto;
+              desenhar();
+            } }, "+ " + m.nome))) : null,
+            h("textarea", { rows: 8, placeholder: "Escreva ou dite o que quiser\u2026", oninput: (ev) => e.nota = ev.target.value }, e.nota)
+          )
+        ),
+        h(
+          "div",
+          { class: "rodape" },
+          orig ? h("button", { class: "perigo", onclick: async () => {
+            if (confirm("Apagar esta entrada? N\xE3o d\xE1 para desfazer.")) {
+              est.entradas = est.entradas.filter((x) => x.id !== orig.id);
+              await salvar();
+              fechar();
+              render();
+            }
+          } }, "Apagar") : null,
+          h("button", { class: "primario", onclick: async () => {
+            salvarEntrada(est, e);
+            await salvar();
+            fechar();
+            render();
+            aviso("Salvo");
+          } }, "Salvar \u2713")
+        )
+      );
+    };
+    desenhar();
+  }
+  function barras(vals, rot, max = 5) {
+    return h("div", { class: "barras" }, vals.map((v, i) => h("div", { class: "b" }, h("i", { style: { height: v ? v / max * 100 + "%" : "0", background: v ? est.humores.find((x) => x.nota === Math.round(v))?.cor : "transparent" } }), h("small", {}, rot[i]))));
+  }
+  function vStats() {
+    const es = doMes(), m = sequencias(est.entradas);
+    const dias = new Date(+mes.slice(0, 4), +mes.slice(5), 0).getDate();
+    const ser = Object.fromEntries(serieDoMes(est, mes));
+    const cont = contagemAtividades(es), grupos = contagemGrupos(est, es);
+    const sel = { humor: est.humores[0].id };
+    const juntosBox = h("div");
+    const pintarJuntos = () => {
+      const j = juntos(es, { humor: sel.humor });
+      juntosBox.replaceChildren(h("small", { class: "muted" }, `${j.total} entradas com este humor`), j.lista.slice(0, 8).map(([id, n]) => h("div", { class: "linha" }, h("span", {}, nomeAtividade(est, id)), h("b", {}, n + "\xD7"))));
+    };
+    const ch = h("div", { class: "chips" }, est.humores.map((x) => h("button", { class: "chip", style: { background: x.cor + "33", color: x.cor }, onclick: () => {
+      sel.humor = x.id;
+      pintarJuntos();
+    } }, x.nome)));
+    pintarJuntos();
+    const hc = contagemHumores(es), nome = (id) => nomeAtividade(est, id);
+    return h(
+      "div",
+      {},
+      topo("Estat\xEDsticas"),
+      seletorMes(),
+      h("section", { class: "cx" }, h("h3", {}, "Sequ\xEAncia"), h("p", {}, h("b", {}, m.atual), " dias seguidos \xB7 maior sequ\xEAncia: ", h("b", {}, m.maior))),
+      es.length < 3 ? h("p", { class: "vazio" }, "Poucos dados neste m\xEAs.") : null,
+      h("section", { class: "cx" }, h("h3", {}, "Humor por dia"), barras(Array.from({ length: dias }, (_, i) => ser[i + 1] ?? null), Array.from({ length: dias }, (_, i) => (i + 1) % 5 === 1 ? i + 1 : ""))),
+      h("section", { class: "cx" }, h("h3", {}, "Humor por dia da semana"), barras(mediaPorDiaSemana(est, es), DIAS.map((d) => d[0].toUpperCase()))),
+      h("section", { class: "cx" }, h("h3", {}, "Contagem de humores"), h("div", { class: "chips" }, est.humores.map((x) => h("span", { class: "chip", style: { background: x.cor + "33", color: x.cor } }, `${x.nome} ${hc[x.id] || 0}`)))),
+      h("section", { class: "cx" }, h("h3", {}, "Atividades"), cont.length ? cont.slice(0, 12).map(([id, n]) => h("div", { class: "linha" }, h("span", {}, nome(id)), h("b", {}, n))) : h("small", { class: "muted" }, "Sem atividades no m\xEAs.")),
+      h("section", { class: "cx" }, h("h3", {}, "Grupos"), grupos.map(([id, n]) => h("div", { class: "linha" }, h("span", {}, est.grupos.find((g) => g.id === id).nome), h("b", {}, n)))),
+      h("section", { class: "cx" }, h("h3", {}, "Muitas vezes juntos"), ch, juntosBox),
+      ...est.escalas.map((s2) => {
+        const v = mediaEscala(es, s2.id);
+        return h("section", { class: "cx" }, h("h3", {}, `${s2.nome} \u2014 m\xE9dia do m\xEAs`), h("p", {}, v == null ? "Sem dados" : v.toFixed(1) + " / " + s2.max));
+      })
+    );
+  }
+  function vCal() {
+    var _a;
+    const [y, m] = mes.split("-").map(Number), ini = new Date(y, m - 1, 1).getDay(), dias = new Date(y, m, 0).getDate();
+    const por = {};
+    for (const e of doMes()) (por[_a = +e.data.slice(8)] || (por[_a] = [])).push(e);
+    const cel = [];
+    for (let i = 0; i < ini; i++) cel.push(h("div"));
+    for (let d = 1; d <= dias; d++) {
+      const lst = por[d];
+      const data = `${mes}-${String(d).padStart(2, "0")}`;
+      cel.push(h(
+        "button",
+        { class: "dia", onclick: () => lst ? (busca = "", ir("entradas")) : editar(null, null, data) },
+        h("small", {}, d),
+        lst ? rosto(ordenar(lst)[0].humor, 30) : h("span", { class: "mais" }, "+")
+      ));
+    }
+    const hc = contagemHumores(doMes());
+    return h(
+      "div",
+      {},
+      topo("Calend\xE1rio"),
+      seletorMes(),
+      h("div", { class: "sem" }, DIAS.map((d) => h("small", {}, d[0].toUpperCase()))),
+      h("div", { class: "grade" }, cel),
+      h("div", { class: "chips" }, est.humores.map((x) => h("span", { class: "chip", style: { background: x.cor + "33", color: x.cor } }, `${x.nome} ${hc[x.id] || 0}`)))
+    );
+  }
+  function vMais() {
+    const item = (t, sub2, fn) => h("button", { class: "item", onclick: fn }, h("b", {}, t), sub2 ? h("small", {}, sub2) : null);
+    return h(
+      "div",
+      {},
+      topo("Mais"),
+      item("Editar atividades", `${est.grupos.length} grupos`, telaAtividades),
+      item("Editar humores", "nomes e cores", telaHumores),
+      item("Modelos de escrita", `${est.modelos.length}`, telaModelos),
+      item("Lembrete di\xE1rio", est.config.lembrete || "desligado", telaLembrete),
+      h("h4", {}, "Dados (ficam s\xF3 no seu celular)"),
+      item("Verificar atualiza\xE7\xE3o", "vers\xE3o " + (window.DIARIO_VERSAO || "?"), async () => {
+        aviso("Verificando\u2026");
+        const r = await window.DiarioVerificar();
+        if (r === "pronta") {
+          aviso("Atualiza\xE7\xE3o baixada. Reabrindo\u2026");
+          setTimeout(() => location.reload(), 900);
+        } else aviso(r);
+      }),
+      item("Exportar pasta para IA / Obsidian", "entradas .md + estado.json + CSV", async () => aviso(await exportarPasta().catch((x) => "Erro: " + x.message))),
+      item("Backup completo (JSON)", "compartilhar arquivo", () => entregar(`diario-backup-${hoje()}.json`, JSON.stringify(est), "application/json")),
+      item("Exportar CSV", "mesmo layout do Daylio", () => entregar(`diario-${hoje()}.csv`, paraCSV(est), "text/csv")),
+      item("Importar CSV do Daylio", "n\xE3o duplica (data+hora)", () => pedirArquivo(".csv,text/csv", async (t) => {
+        const r = importarCSV(est, t);
+        await salvar();
+        render();
+        aviso(`${r.lidas} lidas, ${r.novas} novas`);
+      })),
+      item("Restaurar backup (JSON)", "junta ou substitui", () => pedirArquivo(".json", async (t) => {
+        const o = JSON.parse(t);
+        est = importarJSON(est, o, confirm("Substituir TUDO pelo backup?\nOK = substituir \xB7 Cancelar = s\xF3 juntar") ? "substituir" : "juntar");
+        await salvar();
+        render();
+        aviso("Restaurado");
+      })),
+      item("Importar eventos de outros apps", "WorkoutPro etc. (eventos.v1)", () => pedirArquivo(".json", async (t) => {
+        const n = importarEventos(est, JSON.parse(t));
+        await salvar();
+        aviso(`${n} eventos novos`);
+      })),
+      h("p", { class: "muted" }, `${est.entradas.length} entradas \xB7 ${est.eventos.length} eventos \xB7 v${window.DIARIO_VERSAO || "?"}`)
+    );
+  }
+  function sub(titulo, corpo) {
+    const s2 = h("div", { class: "sheet" });
+    document.body.append(s2);
+    const redo = () => s2.replaceChildren(topo(titulo, h("button", { onclick: () => {
+      s2.remove();
+      render();
+    } }, "Fechar")), h("div", { class: "corpo" }, corpo(redo)));
+    redo();
+  }
+  var pergunta = (t, v = "") => {
+    const r = prompt(t, v);
+    return r && r.trim() ? r.trim() : null;
+  };
+  function telaAtividades() {
+    sub("Editar atividades", (redo) => [
+      est.grupos.map((g) => h(
+        "section",
+        {},
+        h(
+          "div",
+          { class: "linha" },
+          h("h3", {}, g.nome),
+          h(
+            "span",
+            {},
+            h("button", { class: "link", onclick: async () => {
+              const n = pergunta("Nome do grupo", g.nome);
+              if (n) {
+                g.nome = n;
+                await salvar();
+                redo();
+              }
+            } }, "renomear"),
+            h("button", { class: "link", onclick: async () => {
+              if (confirm(`Apagar o grupo "${g.nome}"? As entradas antigas mant\xEAm o registro, mas perdem o nome da atividade.`)) {
+                est.grupos = est.grupos.filter((x) => x !== g);
+                await salvar();
+                redo();
+              }
+            } }, "apagar")
+          )
+        ),
+        h(
+          "div",
+          { class: "tiles" },
+          g.atividades.map((a) => h("button", { class: "tile", onclick: async () => {
+            const n = pergunta("Nome (deixe igual para manter). Para apagar digite: apagar", a.nome);
+            if (!n) return;
+            if (n === "apagar") g.atividades = g.atividades.filter((x) => x !== a);
+            else a.nome = n;
+            await salvar();
+            redo();
+          } }, h("span", {}, a.icone), a.nome)),
+          h("button", { class: "tile novo", onclick: async () => {
+            const n = pergunta("Nome da nova atividade");
+            if (!n) return;
+            const ic = prompt("\xCDcone (um emoji, opcional)", "\u2022") || "\u2022";
+            g.atividades.push({ id: uid("a"), nome: n, icone: ic.trim().slice(0, 2) });
+            await salvar();
+            redo();
+          } }, h("span", {}, "+"), "adicionar")
+        )
+      )),
+      h("button", { class: "primario", onclick: async () => {
+        const n = pergunta("Nome do novo grupo");
+        if (n) {
+          est.grupos.push({ id: uid("g"), nome: n, atividades: [] });
+          await salvar();
+          redo();
+        }
+      } }, "Novo grupo")
+    ]);
+  }
+  function telaHumores() {
+    sub("Editar humores", (redo) => est.humores.map((x) => h("div", { class: "linha" }, rosto(x.id, 36), h("input", { value: x.nome, onchange: async (ev) => {
+      x.nome = ev.target.value || x.nome;
+      await salvar();
+    } }), h("input", { type: "color", value: x.cor, onchange: async (ev) => {
+      x.cor = ev.target.value;
+      await salvar();
+      redo();
+    } }))));
+  }
+  function telaModelos() {
+    sub("Modelos de escrita", (redo) => [
+      est.modelos.map((m) => h("section", {}, h("div", { class: "linha" }, h("h3", {}, m.nome), h("button", { class: "link", onclick: async () => {
+        est.modelos = est.modelos.filter((x) => x !== m);
+        await salvar();
+        redo();
+      } }, "apagar")), h("textarea", { rows: 4, onchange: async (ev) => {
+        m.texto = ev.target.value;
+        await salvar();
+      } }, m.texto))),
+      h("button", { class: "primario", onclick: async () => {
+        const n = pergunta("Nome do modelo");
+        if (n) {
+          est.modelos.push({ id: uid("m"), nome: n, texto: "" });
+          await salvar();
+          redo();
+        }
+      } }, "Novo modelo")
+    ]);
+  }
+  async function telaLembrete() {
+    const hora = prompt("Hora do lembrete di\xE1rio (HH:MM). Deixe vazio para desligar.", est.config.lembrete || "21:15");
+    if (hora === null) return;
+    est.config.lembrete = /^\d{1,2}:\d{2}$/.test(hora.trim()) ? hora.trim().padStart(5, "0") : null;
+    await salvar();
+    try {
+      if (Capacitor.isNativePlatform()) {
+        const { LocalNotifications: L } = await Promise.resolve().then(() => (init_esm(), esm_exports));
+        await L.cancel({ notifications: [{ id: 1 }] });
+        if (est.config.lembrete) {
+          await L.requestPermissions();
+          const [hh, mm] = est.config.lembrete.split(":").map(Number);
+          await L.schedule({ notifications: [{ id: 1, title: "Di\xE1rio", body: "Como foi o seu dia?", schedule: { on: { hour: hh, minute: mm }, allowWhileIdle: true } }] });
+        }
+      }
+    } catch (e) {
+      aviso("Lembrete: " + e.message);
+    }
+    render();
+  }
+  (async () => {
+    est = await lerDB() || estadoInicial();
+    if (!est.eventos) est.eventos = [];
+    render();
+    window.DiarioOk?.();
+  })();
+})();
+/*! Bundled license information:
+
+@capacitor/core/dist/index.js:
+  (*! Capacitor: https://capacitorjs.com/ - MIT License *)
+*/
