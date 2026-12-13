@@ -1435,6 +1435,8 @@
       ],
       escalas: [{ id: "s_energia", nome: "Energia", min: 1, max: 10 }],
       entradas: [],
+      dias: [],
+      // dias importantes {id, nome, data, anual}
       metas: [],
       // {id, atividade, periodo:'dia'|'semana', vezes}
       eventos: [],
@@ -1623,6 +1625,9 @@
     const ja = new Set(est2.entradas.map(chave));
     for (const g of obj.grupos) if (!est2.grupos.some((x) => x.id === g.id)) est2.grupos.push(g);
     for (const e of obj.entradas) if (!ja.has(chave(e))) est2.entradas.push(e);
+    est2.dias || (est2.dias = []);
+    const dd = new Set(est2.dias.map((x) => x.id));
+    for (const x of obj.dias || []) if (!dd.has(x.id)) est2.dias.push(x);
     est2.metas || (est2.metas = []);
     const mt = new Set(est2.metas.map((x) => x.id));
     for (const m of obj.metas || []) if (!mt.has(m.id)) est2.metas.push(m);
@@ -1753,6 +1758,43 @@
     return out;
   }
   var nesteDia = (est2, ref = hoje()) => ordenar(est2.entradas.filter((e) => e.data.slice(5) === ref.slice(5) && e.data < ref));
+  function filtrar(est2, entradas, f2) {
+    const t = (f2.texto || "").trim().toLowerCase();
+    return entradas.filter((e) => {
+      if (f2.fav && !e.favorito) return false;
+      if (f2.nota && !(e.nota || "").trim()) return false;
+      if (f2.humores?.length && !f2.humores.includes(e.humor)) return false;
+      if (f2.atividades?.length && !f2.atividades.every((a) => e.atividades.includes(a))) return false;
+      if (t && !(e.nota || "").toLowerCase().includes(t) && !e.atividades.some((a) => nomeAtividade(est2, a).toLowerCase().includes(t))) return false;
+      return true;
+    });
+  }
+  function diasImportantes(est2, ref = hoje()) {
+    const dif = (a, b) => Math.round((/* @__PURE__ */ new Date(a + "T12:00:00") - /* @__PURE__ */ new Date(b + "T12:00:00")) / 864e5);
+    return (est2.dias || []).map((d) => {
+      let alvo = d.data, anos = null;
+      if (d.anual) {
+        const [y0, m, dd] = d.data.split("-").map(Number);
+        const em = (y2) => {
+          const dt = new Date(y2, m - 1, dd);
+          return hoje(dt.getMonth() === m - 1 ? dt : new Date(y2, m, 0));
+        };
+        const y = +ref.slice(0, 4);
+        alvo = em(y);
+        if (alvo < ref) alvo = em(y + 1);
+        anos = +alvo.slice(0, 4) - y0;
+      }
+      return { ...d, alvo, anos, dias: dif(alvo, ref) };
+    }).sort((a, b) => (a.dias < 0) - (b.dias < 0) || Math.abs(a.dias) - Math.abs(b.dias));
+  }
+  function moverAtividade(est2, ativId, grupoId) {
+    const de = est2.grupos.find((g) => g.atividades.some((a2) => a2.id === ativId)), para = est2.grupos.find((g) => g.id === grupoId);
+    if (!de || !para || de === para) return false;
+    const a = de.atividades.find((x) => x.id === ativId);
+    de.atividades = de.atividades.filter((x) => x !== a);
+    para.atividades.push(a);
+    return true;
+  }
 
   // src/js/main.js
   init_dist();
@@ -1848,6 +1890,10 @@
   var mes = hoje().slice(0, 7);
   var busca = "";
   var soFav = false;
+  var fNota = false;
+  var fHum = [];
+  var fAt = [];
+  var painel = false;
   var app = document.getElementById("app");
   var salvar = () => gravarDB(est);
   var IC = {
@@ -1861,6 +1907,10 @@
     stats: '<path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>',
     cal: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/>',
     alvo: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
+    filtro: '<polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>',
+    upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/>',
+    cima: '<path d="m18 15-6-6-6 6"/>',
+    baixo: '<path d="m6 9 6 6 6-6"/>',
     mais: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>'
   };
   var ic = (n, tam = 18, cheio = false) => {
@@ -1881,6 +1931,10 @@
   };
   var hum = (id) => est.humores.find((x) => x.id === id) || est.humores[2];
   var MESES = ["janeiro", "fevereiro", "mar\xE7o", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+  var fmtData = (d) => {
+    const [y, m, dd] = d.split("-");
+    return `${DIAS[diaSemana(d)]}, ${+dd} de ${MESES[m - 1]}${y !== hoje().slice(0, 4) ? " de " + y : ""}`;
+  };
   var fmtCurta = (d) => {
     const [y, m, dd] = d.split("-");
     return `${DIAS[diaSemana(d)].slice(0, 3)}, ${+dd} ${MESES[m - 1].slice(0, 3)}${y !== hoje().slice(0, 4) ? " " + y : ""}`;
@@ -1993,9 +2047,51 @@ Eventos de outros apps (WorkoutPro etc.) ficam em \`estado.json\` \u2192 \`event
       e.nota ? h("p", { class: "nota" }, e.nota) : null
     );
   }
+  var tog = (arr, v) => arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v];
+  function painelFiltros() {
+    return h(
+      "section",
+      { class: "como" },
+      h("div", { class: "chips", style: { marginTop: 0 } }, h("button", { class: "chip" + (soFav ? " sel" : ""), onclick: () => {
+        soFav = !soFav;
+        render();
+      } }, "Favoritas"), h("button", { class: "chip" + (fNota ? " sel" : ""), onclick: () => {
+        fNota = !fNota;
+        render();
+      } }, "Com nota")),
+      h("h3", {}, "Humor"),
+      h("div", { class: "chips", style: { marginTop: 0 } }, est.humores.map((x) => h("button", { class: "chip" + (fHum.includes(x.id) ? " sel" : ""), style: { background: x.cor + "33", color: x.cor }, onclick: () => {
+        fHum = tog(fHum, x.id);
+        render();
+      } }, x.nome))),
+      h("h3", {}, "Atividades (todas as escolhidas ao mesmo tempo)"),
+      h("select", { onchange: (ev) => {
+        if (ev.target.value) {
+          fAt = [.../* @__PURE__ */ new Set([...fAt, ev.target.value])];
+          render();
+        }
+      } }, h("option", { value: "" }, "Adicionar atividade\u2026"), todasAtividades().map((a) => h("option", { value: a.id }, `${a.nome} (${a.grupo})`))),
+      fAt.length ? h("div", { class: "chips", style: { marginTop: 0 } }, fAt.map((id) => h("button", { class: "chip sel", onclick: () => {
+        fAt = fAt.filter((x) => x !== id);
+        render();
+      } }, nomeAtividade(est, id), ic("x", 12)))) : null,
+      h("button", { class: "link", onclick: () => {
+        soFav = fNota = false;
+        fHum = [];
+        fAt = [];
+        busca = "";
+        render();
+      } }, "Limpar tudo")
+    );
+  }
+  function diasBox() {
+    const prox = diasImportantes(est).filter((d) => d.dias >= 0 && d.dias <= 7);
+    if (!prox.length) return null;
+    return h("section", { class: "como" }, h("b", {}, "Dias importantes"), prox.map((d) => h("div", { class: "linha" }, h("span", {}, d.nome), h("small", {}, textoDias(d)))));
+  }
   function vEntradas() {
-    const t = busca.toLowerCase();
-    let lista = ordenar(est.entradas).filter((e) => (!soFav || e.favorito) && (!t || e.nota.toLowerCase().includes(t) || e.atividades.some((a) => nomeAtividade(est, a).toLowerCase().includes(t))));
+    const lista = filtrar(est, ordenar(est.entradas), { texto: busca, fav: soFav, nota: fNota, humores: fHum, atividades: fAt });
+    const nFiltros = soFav + fNota + fHum.length + fAt.length;
     const ult = ordenar(est.entradas)[0];
     const dias = ult ? Math.round((new Date(hoje()) - new Date(ult.data)) / 864e5) : null;
     const caixa = h("input", { type: "search", placeholder: "Buscar em notas e atividades\u2026", value: busca, oninput: (ev) => {
@@ -2009,15 +2105,18 @@ Eventos de outros apps (WorkoutPro etc.) ficam em \`estado.json\` \u2192 \`event
     return h(
       "div",
       {},
-      topo("Entradas", h("button", { class: soFav ? "on" : "", onclick: () => {
-        soFav = !soFav;
+      topo("Entradas", h("button", { class: nFiltros || painel ? "on" : "", onclick: () => {
+        painel = !painel;
         render();
-      } }, ic("star", 16, soFav), "Favoritas")),
+      } }, ic("filtro", 16), nFiltros ? `Filtros \xB7 ${nFiltros}` : "Filtros")),
       caixa,
+      painel ? painelFiltros() : null,
       h("section", { class: "como" }, h("b", {}, "Como voc\xEA est\xE1?"), h("div", { class: "humores" }, est.humores.map((x) => h("button", { onclick: () => editar(null, x.id), "aria-label": x.nome }, rosto(x.id, 46))))),
       resumoMetas(),
+      diasBox(),
       nesteDiaBox(),
       dias > 0 ? h("p", { class: "muted" }, `${dias} dia${dias > 1 ? "s" : ""} desde a \xFAltima entrada`) : null,
+      lista.length ? h("p", { class: "muted" }, nFiltros || busca ? `${lista.length} de ${est.entradas.length} entradas` : null) : null,
       lista.length ? lista.map(cartao) : h("p", { class: "vazio" }, est.entradas.length ? "Nada encontrado." : "Nenhuma entrada ainda. Toque num rosto para come\xE7ar.")
     );
   }
@@ -2052,10 +2151,10 @@ Eventos de outros apps (WorkoutPro etc.) ficam em \`estado.json\` \u2192 \`event
         h(
           "div",
           { class: "corpo" },
-          est.grupos.map((g) => h("section", {}, h("h3", {}, g.nome), h("div", { class: "tiles" }, g.atividades.map((a) => h("button", { class: "tile" + (e.atividades.includes(a.id) ? " on" : ""), style: e.atividades.includes(a.id) ? { background: cor + "33", borderColor: cor } : {}, onclick: () => {
+          gruposVis().map((g) => ativos(g).length ? h("section", {}, h("h3", {}, h("span", { class: "ponto", style: { background: g.cor || "var(--mut)" } }), g.nome), h("div", { class: "tiles" }, ativos(g).map((a) => h("button", { class: "tile" + (e.atividades.includes(a.id) ? " on" : ""), style: e.atividades.includes(a.id) ? { background: cor + "33", borderColor: cor } : {}, onclick: () => {
             e.atividades = e.atividades.includes(a.id) ? e.atividades.filter((x) => x !== a.id) : [...e.atividades, a.id];
             desenhar();
-          } }, h("span", {}, a.icone), a.nome))))),
+          } }, h("span", {}, a.icone), a.nome)))) : null),
           est.escalas.map((s2) => h(
             "section",
             {},
@@ -2092,6 +2191,7 @@ Eventos de outros apps (WorkoutPro etc.) ficam em \`estado.json\` \u2192 \`event
               render();
             }
           } }, "Apagar") : null,
+          orig ? h("button", { class: "icone", "aria-label": "Compartilhar", onclick: () => compartilhar(orig) }, ic("upload")) : null,
           h("button", { class: "primario", onclick: async () => {
             salvarEntrada(est, e);
             await salvar();
@@ -2182,10 +2282,12 @@ Eventos de outros apps (WorkoutPro etc.) ficam em \`estado.json\` \u2192 \`event
       item("Conquistas", `${conquistas(est).reduce((s2, c) => s2 + c.nivel, 0)} estrelas`, telaConquistas),
       item("Relat\xF3rios", "semana e m\xEAs, com compara\xE7\xE3o", telaRelatorios),
       item("Mem\xF3rias", "o que aconteceu antes", telaMemorias),
+      item("Dias importantes", est.dias.length ? `${est.dias.length} marcados` : "contagem regressiva", telaDias),
       item("Estat\xEDsticas do ano", "mapa do ano e meses", telaAno),
       h("h4", {}, "Personalizar"),
       item("Editar atividades", `${est.grupos.length} grupos`, telaAtividades),
-      item("Editar humores", "nomes e cores", telaHumores),
+      item("Editar escalas", `${est.escalas.length} escalas`, telaEscalas),
+      item("Editar humores", `${est.humores.length} humores`, telaHumores),
       item("Modelos de escrita", `${est.modelos.length}`, telaModelos),
       item("Lembrete di\xE1rio", est.config.lembrete || "desligado", telaLembrete),
       h("h4", {}, "Dados (ficam s\xF3 no seu celular)"),
@@ -2221,67 +2323,56 @@ Eventos de outros apps (WorkoutPro etc.) ficam em \`estado.json\` \u2192 \`event
       h("p", { class: "muted" }, `${est.entradas.length} entradas \xB7 ${est.eventos.length} eventos \xB7 v${window.DIARIO_VERSAO || "?"}`)
     );
   }
-  function sub(titulo, corpo) {
+  function sub(titulo, corpo, aoFechar) {
     const s2 = h("div", { class: "sheet" });
     document.body.append(s2);
-    const redo = () => s2.replaceChildren(topo(titulo, h("button", { onclick: () => {
+    const fechar = () => {
       s2.remove();
-      render();
-    } }, "Fechar")), h("div", { class: "corpo" }, corpo(redo)));
+      aoFechar ? aoFechar() : render();
+    };
+    const redo = () => s2.replaceChildren(topo(titulo, h("button", { onclick: fechar }, "Fechar")), h("div", { class: "corpo" }, corpo(redo, fechar)));
     redo();
+    return fechar;
   }
   var pergunta = (t, v = "") => {
     const r = prompt(t, v);
     return r && r.trim() ? r.trim() : null;
   };
+  var gruposVis = () => est.grupos.filter((g) => !g.arquivado);
+  var ativos = (g) => g.atividades.filter((a) => !a.arquivada);
+  var EMOJIS = ["\u{1F634}", "\u{1F971}", "\u{1F6CC}", "\u{1F3CB}\uFE0F", "\u{1F3C3}", "\u{1F6B6}", "\u{1F9D8}", "\u{1F6B4}", "\u26BD", "\u{1F4A7}", "\u{1F957}", "\u{1F34E}", "\u{1F354}", "\u{1F355}", "\u2615", "\u{1F37A}", "\u{1F48A}", "\u{1FA7A}", "\u{1F6BF}", "\u{1F4DA}", "\u270D\uFE0F", "\u{1F4BC}", "\u{1F4BB}", "\u{1F3AE}", "\u{1F3AC}", "\u{1F3B5}", "\u{1F4D6}", "\u{1F9F9}", "\u{1F373}", "\u{1F6D2}", "\u{1F697}", "\u2708\uFE0F", "\u{1F3D6}\uFE0F", "\u{1F327}\uFE0F", "\u2600\uFE0F", "\u2764\uFE0F", "\u{1F46A}", "\u{1F9D1}\u200D\u{1F91D}\u200D\u{1F9D1}", "\u{1F389}", "\u{1F9CD}", "\u{1F436}", "\u{1F64F}", "\u{1F9E0}", "\u{1F624}", "\u{1F622}", "\u{1F60A}", "\u{1F912}", "\u{1F4B0}", "\u{1F4DE}", "\u{1F3A8}", "\u{1F331}", "\u{1F9E9}"];
   function telaAtividades() {
     sub("Editar atividades", (redo) => [
-      est.grupos.map((g) => h(
+      gruposVis().map((g, gi, vis) => h(
         "section",
         {},
         h(
           "div",
           { class: "linha" },
-          h("h3", {}, g.nome),
+          h("h3", {}, h("span", { class: "ponto", style: { background: g.cor || "var(--mut)" } }), g.nome),
           h(
             "span",
-            {},
-            h("button", { class: "link", onclick: async () => {
-              const n = pergunta("Nome do grupo", g.nome);
-              if (n) {
-                g.nome = n;
-                await salvar();
-                redo();
-              }
-            } }, "renomear"),
-            h("button", { class: "link", onclick: async () => {
-              if (confirm(`Apagar o grupo "${g.nome}"? As entradas antigas mant\xEAm o registro, mas perdem o nome da atividade.`)) {
-                est.grupos = est.grupos.filter((x) => x !== g);
-                await salvar();
-                redo();
-              }
-            } }, "apagar")
+            { class: "acoes" },
+            h("button", { class: "icone", "aria-label": "Subir grupo", disabled: gi === 0, onclick: async () => {
+              const i = est.grupos.indexOf(g), j = est.grupos.indexOf(vis[gi - 1]);
+              [est.grupos[i], est.grupos[j]] = [est.grupos[j], est.grupos[i]];
+              await salvar();
+              redo();
+            } }, ic("cima", 16)),
+            h("button", { class: "icone", "aria-label": "Descer grupo", disabled: gi === vis.length - 1, onclick: async () => {
+              const i = est.grupos.indexOf(g), j = est.grupos.indexOf(vis[gi + 1]);
+              [est.grupos[i], est.grupos[j]] = [est.grupos[j], est.grupos[i]];
+              await salvar();
+              redo();
+            } }, ic("baixo", 16)),
+            h("button", { class: "link", onclick: () => editarGrupo(g, redo) }, "editar")
           )
         ),
         h(
           "div",
           { class: "tiles" },
-          g.atividades.map((a) => h("button", { class: "tile", onclick: async () => {
-            const n = pergunta("Nome (deixe igual para manter). Para apagar digite: apagar", a.nome);
-            if (!n) return;
-            if (n === "apagar") g.atividades = g.atividades.filter((x) => x !== a);
-            else a.nome = n;
-            await salvar();
-            redo();
-          } }, h("span", {}, a.icone), a.nome)),
-          h("button", { class: "tile novo", onclick: async () => {
-            const n = pergunta("Nome da nova atividade");
-            if (!n) return;
-            const ic2 = prompt("\xCDcone (um emoji, opcional)", "\u2022") || "\u2022";
-            g.atividades.push({ id: uid("a"), nome: n, icone: ic2.trim().slice(0, 2) });
-            await salvar();
-            redo();
-          } }, ic("plus"), "adicionar")
+          ativos(g).map((a) => h("button", { class: "tile", onclick: () => editarAtividade(g, a, redo) }, h("span", {}, a.icone), a.nome)),
+          h("button", { class: "tile novo", onclick: () => editarAtividade(g, { nome: "", icone: "\u2022" }, redo, true) }, ic("plus"), "adicionar")
         )
       )),
       h("button", { class: "primario", onclick: async () => {
@@ -2294,15 +2385,208 @@ Eventos de outros apps (WorkoutPro etc.) ficam em \`estado.json\` \u2192 \`event
       } }, "Novo grupo")
     ]);
   }
+  function editarAtividade(g, a, aoFechar, novo = false) {
+    const d = { nome: a.nome, icone: a.icone, grupo: g.id };
+    sub(novo ? "Nova atividade" : "Editar atividade", (redo, fechar) => {
+      const lista = ativos(g), idx = lista.indexOf(a);
+      const mexer = (n) => async () => {
+        const i = g.atividades.indexOf(a), j = g.atividades.indexOf(lista[idx + n]);
+        [g.atividades[i], g.atividades[j]] = [g.atividades[j], g.atividades[i]];
+        await salvar();
+        redo();
+      };
+      return [
+        h("input", { value: d.nome, placeholder: "Nome", oninput: (ev) => d.nome = ev.target.value }),
+        h("h3", {}, "\xCDcone (escolha, ou digite/cole um emoji ou letra)"),
+        h("input", { value: d.icone, maxlength: 6, "aria-label": "\xCDcone", oninput: (ev) => d.icone = ev.target.value }),
+        h("div", { class: "emojis" }, EMOJIS.map((em) => h("button", { class: "icone" + (d.icone === em ? " on" : ""), onclick: () => {
+          d.icone = em;
+          redo();
+        } }, em))),
+        h("h3", {}, "Grupo"),
+        h("select", { onchange: (ev) => d.grupo = ev.target.value }, gruposVis().map((x) => h("option", { value: x.id, selected: x.id === d.grupo }, x.nome))),
+        novo ? null : h("div", { class: "linha" }, h("span", {}, "Ordem no grupo"), h("span", { class: "acoes" }, h("button", { class: "icone", "aria-label": "Subir", disabled: idx <= 0, onclick: mexer(-1) }, ic("cima", 16)), h("button", { class: "icone", "aria-label": "Descer", disabled: idx >= lista.length - 1, onclick: mexer(1) }, ic("baixo", 16)))),
+        h(
+          "div",
+          { class: "rodape" },
+          novo ? null : h("button", { class: "perigo", onclick: async () => {
+            if (confirm(`Arquivar "${a.nome}"? Some das telas de registro, mas as entradas antigas mant\xEAm o nome. As metas dela s\xE3o apagadas.`)) {
+              a.arquivada = true;
+              est.metas = est.metas.filter((m) => m.atividade !== a.id);
+              await salvar();
+              fechar();
+            }
+          } }, "Arquivar"),
+          h("button", { class: "primario", onclick: async () => {
+            const nome = d.nome.trim();
+            if (!nome) return aviso("D\xEA um nome");
+            const icone = (d.icone || "").trim() || "\u2022";
+            if (novo) est.grupos.find((x) => x.id === d.grupo).atividades.push({ id: uid("a"), nome, icone });
+            else {
+              a.nome = nome;
+              a.icone = icone;
+              if (d.grupo !== g.id) moverAtividade(est, a.id, d.grupo);
+            }
+            await salvar();
+            fechar();
+          } }, "Salvar")
+        )
+      ];
+    }, aoFechar);
+  }
+  function editarGrupo(g, aoFechar) {
+    const d = { nome: g.nome, cor: g.cor || "#868d95" };
+    sub("Editar grupo", (redo, fechar) => [
+      h("input", { value: d.nome, oninput: (ev) => d.nome = ev.target.value }),
+      h("h3", {}, "Cor do grupo"),
+      h("input", { type: "color", value: d.cor, oninput: (ev) => d.cor = ev.target.value }),
+      h(
+        "div",
+        { class: "rodape" },
+        h("button", { class: "perigo", onclick: async () => {
+          if (confirm(`Arquivar o grupo "${g.nome}"? Some do registro, mas as entradas antigas mant\xEAm os nomes.`)) {
+            g.arquivado = true;
+            await salvar();
+            fechar();
+          }
+        } }, "Arquivar"),
+        h("button", { class: "primario", onclick: async () => {
+          if (!d.nome.trim()) return aviso("D\xEA um nome");
+          g.nome = d.nome.trim();
+          g.cor = d.cor;
+          await salvar();
+          fechar();
+        } }, "Salvar")
+      )
+    ], aoFechar);
+  }
+  function telaEscalas() {
+    sub("Escalas", (redo) => {
+      const nome = h("input", { placeholder: "Nome, ex.: Estresse" }), min = h("input", { type: "number", value: 1 }), max = h("input", { type: "number", value: 10 });
+      const num = (s2, campo) => async (ev) => {
+        const n = +ev.target.value, outro = campo === "min" ? s2.max : s2.min;
+        if (!Number.isFinite(n) || (campo === "min" ? n >= outro : n <= outro)) {
+          aviso("O m\xE1ximo precisa ser maior que o m\xEDnimo");
+          return redo();
+        }
+        s2[campo] = n;
+        await salvar();
+      };
+      return [
+        est.escalas.length ? est.escalas.map((s2) => h(
+          "section",
+          { class: "cx" },
+          h("div", { class: "linha" }, h("input", { value: s2.nome, onchange: async (ev) => {
+            s2.nome = ev.target.value.trim() || s2.nome;
+            await salvar();
+          } }), h("button", { class: "link", onclick: async () => {
+            if (confirm(`Apagar a escala "${s2.nome}"? Ela deixa de aparecer no registro e nas estat\xEDsticas.`)) {
+              est.escalas = est.escalas.filter((x) => x !== s2);
+              await salvar();
+              redo();
+            }
+          } }, "apagar")),
+          h("div", { class: "form2" }, h("label", { class: "rot" }, "De", h("input", { type: "number", value: s2.min, onchange: num(s2, "min") })), h("label", { class: "rot" }, "At\xE9", h("input", { type: "number", value: s2.max, onchange: num(s2, "max") })))
+        )) : h("p", { class: "vazio" }, "Nenhuma escala."),
+        h("h3", {}, "Nova escala"),
+        h("div", { class: "chips", style: { marginTop: 0 } }, ["Estresse", "Dor", "Qualidade do sono", "Produtividade", "Ansiedade"].map((n) => h("button", { class: "chip", onclick: () => {
+          nome.value = n;
+        } }, n))),
+        nome,
+        h("div", { class: "form2" }, h("label", { class: "rot" }, "De", min), h("label", { class: "rot" }, "At\xE9", max)),
+        h("button", { class: "primario", onclick: async () => {
+          const n = nome.value.trim(), lo = +min.value, hi = +max.value;
+          if (!n) return aviso("D\xEA um nome");
+          if (!(hi > lo)) return aviso("O m\xE1ximo precisa ser maior que o m\xEDnimo");
+          if (est.escalas.some((s2) => s2.nome.toLowerCase() === n.toLowerCase())) return aviso("J\xE1 existe uma escala com esse nome");
+          est.escalas.push({ id: uid("s"), nome: n, min: lo, max: hi });
+          await salvar();
+          redo();
+        } }, "Criar escala")
+      ];
+    });
+  }
+  var NOTA_TXT = { 5: "\xD3timo (5)", 4: "Bom (4)", 3: "M\xE9dio (3)", 2: "Ruim (2)", 1: "P\xE9ssimo (1)" };
+  var HUMORES_BASE = ["rad", "good", "meh", "bad", "awful"];
   function telaHumores() {
-    sub("Editar humores", (redo) => est.humores.map((x) => h("div", { class: "linha" }, rosto(x.id, 36), h("input", { value: x.nome, onchange: async (ev) => {
-      x.nome = ev.target.value || x.nome;
-      await salvar();
-    } }), h("input", { type: "color", value: x.cor, onchange: async (ev) => {
-      x.cor = ev.target.value;
-      await salvar();
-      redo();
-    } }))));
+    sub("Editar humores", (redo) => {
+      const nome = h("input", { placeholder: "Nome, ex.: Animado" }), cor = h("input", { type: "color", value: "#a78bfa" });
+      const nota2 = h("select", {}, [5, 4, 3, 2, 1].map((n) => h("option", { value: n }, NOTA_TXT[n])));
+      return [
+        est.humores.map((x) => h(
+          "div",
+          { class: "linha" },
+          rosto(x.id, 36),
+          h("input", { value: x.nome, onchange: async (ev) => {
+            x.nome = ev.target.value.trim() || x.nome;
+            await salvar();
+          } }),
+          h("input", { type: "color", value: x.cor, onchange: async (ev) => {
+            x.cor = ev.target.value;
+            await salvar();
+            redo();
+          } }),
+          HUMORES_BASE.includes(x.id) ? null : h("button", { class: "link", onclick: async () => {
+            const n = est.entradas.filter((e) => e.humor === x.id).length;
+            if (n) return aviso(`H\xE1 ${n} entrada${n > 1 ? "s" : ""} com este humor`);
+            est.humores = est.humores.filter((y) => y !== x);
+            await salvar();
+            redo();
+          } }, "apagar")
+        )),
+        h("h3", {}, "Novo humor"),
+        nome,
+        h("label", { class: "rot" }, "Vale como (usado nas estat\xEDsticas)", nota2),
+        h("label", { class: "rot" }, "Cor", cor),
+        h("button", { class: "primario", onclick: async () => {
+          const n = nome.value.trim();
+          if (!n) return aviso("D\xEA um nome");
+          est.humores.push({ id: uid("h"), nome: n, cor: cor.value, nota: +nota2.value });
+          await salvar();
+          redo();
+        } }, "Adicionar humor")
+      ];
+    });
+  }
+  var textoDias = (d) => `${d.dias === 0 ? "hoje" : d.dias > 0 ? `em ${d.dias} dia${d.dias > 1 ? "s" : ""}` : `h\xE1 ${-d.dias} dia${d.dias < -1 ? "s" : ""}`}${d.anual && d.anos > 0 ? ` \xB7 ${d.anos} anos` : ""}`;
+  function telaDias() {
+    sub("Dias importantes", (redo) => {
+      const nome = h("input", { placeholder: "Nome, ex.: Anivers\xE1rio" }), data = h("input", { type: "date", value: hoje() }), anual = h("input", { type: "checkbox", style: { width: "20px", minHeight: "20px" } });
+      const lista = diasImportantes(est);
+      return [
+        lista.length ? lista.map((d) => h("section", { class: "cx" }, h("div", { class: "linha" }, h("b", {}, d.nome), h("button", { class: "link", onclick: async () => {
+          if (confirm(`Apagar "${d.nome}"?`)) {
+            est.dias = est.dias.filter((x) => x.id !== d.id);
+            await salvar();
+            redo();
+          }
+        } }, "apagar")), h("p", {}, textoDias(d)), h("small", {}, fmtDia(d.alvo) + (d.anual ? " \xB7 todo ano" : "")))) : h("p", { class: "vazio" }, "Nenhum dia importante ainda."),
+        h("h3", {}, "Novo dia"),
+        nome,
+        data,
+        h("label", { class: "rot linhachk" }, anual, "Repetir todo ano"),
+        h("button", { class: "primario", onclick: async () => {
+          const n = nome.value.trim();
+          if (!n || !data.value) return aviso("Informe nome e data");
+          est.dias.push({ id: uid("d"), nome: n, data: data.value, anual: anual.checked });
+          await salvar();
+          redo();
+        } }, "Adicionar")
+      ];
+    });
+  }
+  async function compartilhar(e) {
+    const txt = `${fmtData(e.data)}, ${e.hora} \xB7 ${hum(e.humor).nome}
+${e.atividades.map((a) => nomeAtividade(est, a)).join(", ")}${e.nota ? "\n\n" + e.nota : ""}`;
+    try {
+      if (Capacitor.isNativePlatform()) await Share.share({ text: txt });
+      else {
+        await navigator.clipboard.writeText(txt);
+        aviso("Copiado");
+      }
+    } catch (err) {
+      if (!/cancel/i.test(err.message)) aviso("N\xE3o deu para compartilhar");
+    }
   }
   function telaModelos() {
     sub("Modelos de escrita", (redo) => [
@@ -2344,7 +2628,7 @@ Eventos de outros apps (WorkoutPro etc.) ficam em \`estado.json\` \u2192 \`event
     }
     render();
   }
-  var todasAtividades = () => est.grupos.flatMap((g) => g.atividades.map((a) => ({ ...a, grupo: g.nome })));
+  var todasAtividades = () => est.grupos.filter((g) => !g.arquivado).flatMap((g) => g.atividades.filter((a) => !a.arquivada).map((a) => ({ ...a, grupo: g.nome })));
   var humPorNota = (n) => est.humores.find((x) => x.nota === Math.round(n)) || est.humores[2];
   var fmtDia = (d) => {
     const [, m, dd] = d.split("-");
@@ -2501,6 +2785,7 @@ Eventos de outros apps (WorkoutPro etc.) ficam em \`estado.json\` \u2192 \`event
     est = await lerDB() || estadoInicial();
     if (!est.eventos) est.eventos = [];
     est.metas || (est.metas = []);
+    est.dias || (est.dias = []);
     render();
     window.DiarioOk?.();
   })();
