@@ -1732,6 +1732,24 @@
   var soFav = false;
   var app = document.getElementById("app");
   var salvar = () => gravarDB(est);
+  var IC = {
+    star: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
+    pencil: '<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/>',
+    x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    esq: '<path d="m15 18-6-6 6-6"/>',
+    dir: '<path d="m9 18 6-6-6-6"/>',
+    plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+    entradas: '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
+    stats: '<path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>',
+    cal: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/>',
+    mais: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>'
+  };
+  var ic = (n, tam = 18, cheio = false) => {
+    const w = document.createElement("span");
+    w.className = "ic";
+    w.innerHTML = `<svg viewBox="0 0 24 24" width="${tam}" height="${tam}" fill="${cheio ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]}</svg>`;
+    return w;
+  };
   var h = (tag, at = {}, ...kids) => {
     const el = document.createElement(tag);
     for (const [k, v] of Object.entries(at)) {
@@ -1744,9 +1762,9 @@
   };
   var hum = (id) => est.humores.find((x) => x.id === id) || est.humores[2];
   var MESES = ["janeiro", "fevereiro", "mar\xE7o", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
-  var fmtData = (d) => {
+  var fmtCurta = (d) => {
     const [y, m, dd] = d.split("-");
-    return `${DIAS[diaSemana(d)]}, ${+dd} de ${MESES[m - 1]}${y !== hoje().slice(0, 4) ? " de " + y : ""}`;
+    return `${DIAS[diaSemana(d)].slice(0, 3)}, ${+dd} ${MESES[m - 1].slice(0, 3)}${y !== hoje().slice(0, 4) ? " " + y : ""}`;
   };
   var mover = (ym, n) => {
     const [y, m] = ym.split("-").map(Number);
@@ -1816,7 +1834,7 @@ Eventos de outros apps (WorkoutPro etc.) ficam em \`estado.json\` \u2192 \`event
   function render() {
     app.replaceChildren(
       h("main", {}, ({ entradas: vEntradas, stats: vStats, cal: vCal, mais: vMais }[tela] || vMais)()),
-      h("nav", {}, ...[["entradas", "Entradas"], ["stats", "Estat\xEDsticas"], ["novo", "+"], ["cal", "Calend\xE1rio"], ["mais", "Mais"]].map(([id, t]) => h("button", { class: (id === tela ? "on " : "") + (id === "novo" ? "fab" : ""), onclick: () => id === "novo" ? editar() : ir(id) }, t)))
+      h("nav", {}, ...[["entradas", "Entradas"], ["stats", "Estat\xEDsticas"], ["novo", "Novo"], ["cal", "Calend\xE1rio"], ["mais", "Mais"]].map(([id, t]) => h("button", { class: (id === tela ? "on " : "") + (id === "novo" ? "fab" : ""), "aria-label": t, onclick: () => id === "novo" ? editar() : ir(id) }, ic(id === "novo" ? "plus" : id, id === "novo" ? 24 : 20), id === "novo" ? null : t)))
     );
   }
   var ir = (t) => {
@@ -1824,13 +1842,13 @@ Eventos de outros apps (WorkoutPro etc.) ficam em \`estado.json\` \u2192 \`event
     render();
   };
   var topo = (titulo, ...dir) => h("header", {}, h("h1", {}, titulo), h("div", { class: "dir" }, ...dir));
-  var seletorMes = () => h("div", { class: "mes" }, h("button", { onclick: () => {
+  var seletorMes = () => h("div", { class: "mes" }, h("button", { class: "icone", "aria-label": "M\xEAs anterior", onclick: () => {
     mes = mover(mes, -1);
     render();
-  } }, "\u2039"), h("b", {}, `${MESES[+mes.slice(5) - 1]} ${mes.slice(0, 4)}`), h("button", { onclick: () => {
+  } }, ic("esq")), h("b", {}, `${MESES[+mes.slice(5) - 1]} ${mes.slice(0, 4)}`), h("button", { class: "icone", "aria-label": "Pr\xF3ximo m\xEAs", onclick: () => {
     mes = mover(mes, 1);
     render();
-  } }, "\u203A"));
+  } }, ic("dir")));
   var doMes = () => est.entradas.filter((e) => e.data.startsWith(mes));
   function cartao(e) {
     const x = hum(e.humor);
@@ -1838,22 +1856,22 @@ Eventos de outros apps (WorkoutPro etc.) ficam em \`estado.json\` \u2192 \`event
     const esc = est.escalas.filter((s2) => typeof e.escalas?.[s2.id] === "number").map((s2) => h("div", { class: "escala" }, `${s2.nome} ${e.escalas[s2.id]}`, h("i", { style: { width: e.escalas[s2.id] / s2.max * 100 + "%", background: x.cor } })));
     return h(
       "article",
-      { class: "card" },
+      { class: "card", style: { borderLeftColor: x.cor } },
       h(
         "div",
         { class: "cab" },
         rosto(e.humor),
-        h("div", {}, h("b", {}, fmtData(e.data)), h("small", {}, `${x.nome} \xB7 ${e.hora}`)),
-        h("button", { class: "fav" + (e.favorito ? " on" : ""), onclick: async () => {
+        h("div", {}, h("b", {}, fmtCurta(e.data)), h("small", {}, `${x.nome} \xB7 ${e.hora}`)),
+        h("button", { class: "icone fav" + (e.favorito ? " on" : ""), "aria-label": "Favoritar", onclick: async () => {
           e.favorito = !e.favorito;
           await salvar();
           render();
-        } }, e.favorito ? "\u2605" : "\u2606"),
-        h("button", { onclick: () => editar(e) }, "\u270E")
+        } }, ic("star", 18, e.favorito)),
+        h("button", { class: "icone", "aria-label": "Editar", onclick: () => editar(e) }, ic("pencil"))
       ),
       acts.length ? h("div", { class: "chips" }, acts) : null,
       esc,
-      e.nota ? h("p", { class: "nota", style: { borderColor: x.cor } }, e.nota) : null
+      e.nota ? h("p", { class: "nota" }, e.nota) : null
     );
   }
   function vEntradas() {
@@ -1875,7 +1893,7 @@ Eventos de outros apps (WorkoutPro etc.) ficam em \`estado.json\` \u2192 \`event
       topo("Entradas", h("button", { class: soFav ? "on" : "", onclick: () => {
         soFav = !soFav;
         render();
-      } }, "\u2605 Favoritas")),
+      } }, ic("star", 16, soFav), "Favoritas")),
       caixa,
       h("section", { class: "como" }, h("b", {}, "Como voc\xEA est\xE1?"), h("div", { class: "humores" }, est.humores.map((x) => h("button", { onclick: () => editar(null, x.id), "aria-label": x.nome }, rosto(x.id, 46))))),
       dias > 0 ? h("p", { class: "muted" }, `${dias} dia${dias > 1 ? "s" : ""} desde a \xFAltima entrada`) : null,
@@ -1891,7 +1909,7 @@ Eventos de outros apps (WorkoutPro etc.) ficam em \`estado.json\` \u2192 \`event
     const desenhar = () => {
       if (etapa === 1) {
         sheet.replaceChildren(
-          topo("Como voc\xEA est\xE1?", h("button", { onclick: fechar }, "\u2715")),
+          topo("Como voc\xEA est\xE1?", h("button", { class: "icone", "aria-label": "Fechar", onclick: fechar }, ic("x"))),
           h("div", { class: "quando" }, h("input", { type: "date", value: e.data, onchange: (ev) => e.data = ev.target.value }), h("input", { type: "time", value: e.hora, onchange: (ev) => e.hora = ev.target.value })),
           h("div", { class: "humores grande" }, est.humores.map((x) => h("button", { class: e.humor === x.id ? "on" : "", onclick: () => {
             e.humor = x.id;
@@ -1909,7 +1927,7 @@ Eventos de outros apps (WorkoutPro etc.) ficam em \`estado.json\` \u2192 \`event
         topo("O que voc\xEA fez?", h("button", { onclick: () => {
           etapa = 1;
           desenhar();
-        } }, rosto(e.humor, 28)), h("button", { onclick: fechar }, "\u2715")),
+        } }, rosto(e.humor, 28)), h("button", { class: "icone", "aria-label": "Fechar", onclick: fechar }, ic("x"))),
         h(
           "div",
           { class: "corpo" },
@@ -1925,7 +1943,7 @@ Eventos de outros apps (WorkoutPro etc.) ficam em \`estado.json\` \u2192 \`event
               e.escalas[s2.id] = +ev.target.value;
               ev.target.nextSibling.textContent = ev.target.value;
             } }),
-            h("output", {}, e.escalas[s2.id] ?? "\u2014"),
+            h("small", {}, e.escalas[s2.id] ?? "n\xE3o definido (mova o controle)"),
             e.escalas[s2.id] != null ? h("button", { class: "link", onclick: () => {
               delete e.escalas[s2.id];
               desenhar();
@@ -1959,7 +1977,7 @@ Eventos de outros apps (WorkoutPro etc.) ficam em \`estado.json\` \u2192 \`event
             fechar();
             render();
             aviso("Salvo");
-          } }, "Salvar \u2713")
+          } }, "Salvar")
         )
       );
     };
@@ -2018,7 +2036,7 @@ Eventos de outros apps (WorkoutPro etc.) ficam em \`estado.json\` \u2192 \`event
         "button",
         { class: "dia", onclick: () => lst ? (busca = "", ir("entradas")) : editar(null, null, data) },
         h("small", {}, d),
-        lst ? rosto(ordenar(lst)[0].humor, 30) : h("span", { class: "mais" }, "+")
+        lst ? rosto(ordenar(lst)[0].humor, 30) : ic("plus")
       ));
     }
     const hc = contagemHumores(doMes());
@@ -2131,11 +2149,11 @@ Eventos de outros apps (WorkoutPro etc.) ficam em \`estado.json\` \u2192 \`event
           h("button", { class: "tile novo", onclick: async () => {
             const n = pergunta("Nome da nova atividade");
             if (!n) return;
-            const ic = prompt("\xCDcone (um emoji, opcional)", "\u2022") || "\u2022";
-            g.atividades.push({ id: uid("a"), nome: n, icone: ic.trim().slice(0, 2) });
+            const ic2 = prompt("\xCDcone (um emoji, opcional)", "\u2022") || "\u2022";
+            g.atividades.push({ id: uid("a"), nome: n, icone: ic2.trim().slice(0, 2) });
             await salvar();
             redo();
-          } }, h("span", {}, "+"), "adicionar")
+          } }, ic("plus"), "adicionar")
         )
       )),
       h("button", { class: "primario", onclick: async () => {
