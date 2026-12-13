@@ -672,8 +672,8 @@
           const readFlag = this._writeCmds.indexOf(cmd) !== -1 ? "readwrite" : "readonly";
           return this.initDb().then((conn) => {
             return new Promise((resolve2, reject) => {
-              const tx = conn.transaction(["FileStorage"], readFlag);
-              const store = tx.objectStore("FileStorage");
+              const tx2 = conn.transaction(["FileStorage"], readFlag);
+              const store = tx2.objectStore("FileStorage");
               const req = store[cmd](...args);
               req.onsuccess = () => resolve2(req.result);
               req.onerror = () => reject(req.error);
@@ -684,8 +684,8 @@
           const readFlag = this._writeCmds.indexOf(cmd) !== -1 ? "readwrite" : "readonly";
           return this.initDb().then((conn) => {
             return new Promise((resolve2, reject) => {
-              const tx = conn.transaction(["FileStorage"], readFlag);
-              const store = tx.objectStore("FileStorage");
+              const tx2 = conn.transaction(["FileStorage"], readFlag);
+              const store = tx2.objectStore("FileStorage");
               const index = store.index(indexName);
               const req = index[cmd](...args);
               req.onsuccess = () => resolve2(req.result);
@@ -704,8 +704,8 @@
         }
         async clear() {
           const conn = await this.initDb();
-          const tx = conn.transaction(["FileStorage"], "readwrite");
-          const store = tx.objectStore("FileStorage");
+          const tx2 = conn.transaction(["FileStorage"], "readwrite");
+          const store = tx2.objectStore("FileStorage");
           store.clear();
         }
         /**
@@ -1534,6 +1534,8 @@
     const L = ["---", `data: ${e.data}`, `hora: ${q(e.hora)}`, `dia_semana: ${DIAS[diaSemana(e.data)]}`, `humor: ${e.humor}`, `humor_nota: ${notaDe(est2, e.humor)}`];
     for (const s2 of est2.escalas) if (typeof e.escalas?.[s2.id] === "number") L.push(`${slug(s2.nome)}: ${e.escalas[s2.id]}`);
     for (const [k, v] of Object.entries(por)) L.push(`${k}: [${v.map(q).join(", ")}]`);
+    if (e.fotos?.length) L.push(`fotos: [${e.fotos.map((f2) => q("midia/" + f2)).join(", ")}]`);
+    if (e.audios?.length) L.push(`audios: [${e.audios.map((f2) => q("midia/" + f2)).join(", ")}]`);
     L.push(`tags_originais: [${e.atividades.map((id) => q(nomeAtividade(est2, id))).join(", ")}]`, `favorito: ${!!e.favorito}`, "fonte: diario_app", "---");
     if (e.nota?.trim()) L.push("## Relato (ditado, original sem edi\xE7\xE3o)", e.nota);
     return L.join("\n") + "\n";
@@ -1708,6 +1710,7 @@
     { id: "nota", nome: "Escritor", desc: "entradas com nota", lim: [10, 50, 200], valor: (est2) => est2.entradas.filter((e) => (e.nota || "").trim()).length },
     { id: "pal", nome: "Palavras", desc: "palavras escritas", lim: [500, 5e3, 2e4], valor: palavras },
     { id: "var", nome: "Variedade", desc: "atividades diferentes", lim: [10, 30, 60], valor: (est2) => new Set(est2.entradas.flatMap((e) => e.atividades)).size },
+    { id: "foto", nome: "Fot\xF3grafo", desc: "fotos guardadas", lim: [5, 25, 100], valor: (est2) => est2.entradas.reduce((s2, e) => s2 + (e.fotos?.length || 0), 0) },
     { id: "bom", nome: "Dias bons", desc: "entradas boas ou \xF3timas", lim: [10, 50, 200], valor: (est2) => est2.entradas.filter((e) => nota(est2, e.humor) >= 4).length }
   ];
   var conquistas = (est2) => CONQUISTAS.map((c) => {
@@ -1763,6 +1766,8 @@
     return entradas.filter((e) => {
       if (f2.fav && !e.favorito) return false;
       if (f2.nota && !(e.nota || "").trim()) return false;
+      if (f2.foto && !e.fotos?.length) return false;
+      if (f2.audio && !e.audios?.length) return false;
       if (f2.humores?.length && !f2.humores.includes(e.humor)) return false;
       if (f2.atividades?.length && !f2.atividades.every((a) => e.atividades.includes(a))) return false;
       if (t && !(e.nota || "").toLowerCase().includes(t) && !e.atividades.some((a) => nomeAtividade(est2, a).toLowerCase().includes(t))) return false;
@@ -1794,6 +1799,17 @@
     de.atividades = de.atividades.filter((x) => x !== a);
     para.atividades.push(a);
     return true;
+  }
+  var hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  var novoSal = () => hex(crypto.getRandomValues(new Uint8Array(16)));
+  var hashPin = async (pin, sal) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(sal + ":" + pin)));
+  async function criarPin(pin) {
+    if (!/^\d{4,6}$/.test(pin)) throw new Error("O PIN precisa ter de 4 a 6 n\xFAmeros.");
+    const sal = novoSal();
+    return { sal, hash: await hashPin(pin, sal), len: pin.length };
+  }
+  async function conferirPin(cfg, pin) {
+    return !!cfg && await hashPin(pin, cfg.sal) === cfg.hash;
   }
 
   // src/js/main.js
@@ -1864,33 +1880,59 @@
 
   // src/js/main.js
   var idb = () => new Promise((ok, err) => {
-    const r = indexedDB.open("diario", 1);
-    r.onupgradeneeded = () => r.result.createObjectStore("kv");
+    const r = indexedDB.open("diario", 2);
+    r.onupgradeneeded = () => {
+      const d = r.result;
+      for (const n of ["kv", "midia"]) if (!d.objectStoreNames.contains(n)) d.createObjectStore(n);
+    };
     r.onsuccess = () => ok(r.result);
     r.onerror = () => err(r.error);
   });
-  var lerDB = async () => {
-    const db = await idb();
-    return new Promise((ok) => {
-      const r = db.transaction("kv").objectStore("kv").get("estado");
-      r.onsuccess = () => ok(r.result);
-    });
-  };
-  var gravarDB = async (v) => {
+  var tx = async (loja, modo, fn) => {
     const db = await idb();
     return new Promise((ok, err) => {
-      const t = db.transaction("kv", "readwrite");
-      t.objectStore("kv").put(v, "estado");
-      t.oncomplete = ok;
+      const t = db.transaction(loja, modo), r = fn(t.objectStore(loja));
+      t.oncomplete = () => ok(r?.result);
       t.onerror = () => err(t.error);
     });
   };
+  var lerDB = () => tx("kv", "readonly", (o) => o.get("estado"));
+  var gravarDB = (v) => tx("kv", "readwrite", (o) => o.put(v, "estado"));
+  var midiaPut = (id, v) => tx("midia", "readwrite", (o) => o.put(v, id));
+  var midiaGet = (id) => tx("midia", "readonly", (o) => o.get(id));
+  var midiaDel = (id) => tx("midia", "readwrite", (o) => o.delete(id));
+  var midiaChaves = () => tx("midia", "readonly", (o) => o.getAllKeys());
+  var midiaUsada = () => new Set(est.entradas.flatMap((e) => [...e.fotos || [], ...e.audios || []]));
+  var urls = /* @__PURE__ */ new Map();
+  async function urlDe(id, thumb) {
+    const k = id + (thumb ? ":t" : "");
+    if (!urls.has(k)) {
+      const m = await midiaGet(id);
+      if (!m) return null;
+      urls.set(k, URL.createObjectURL(thumb && m.thumb ? m.thumb : m.blob));
+    }
+    return urls.get(k);
+  }
+  async function reduzir(arq, max, q2) {
+    const bmp = await createImageBitmap(arq), esc = Math.min(1, max / Math.max(bmp.width, bmp.height)), c = document.createElement("canvas");
+    c.width = Math.round(bmp.width * esc);
+    c.height = Math.round(bmp.height * esc);
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    return new Promise((ok) => c.toBlob(ok, "image/jpeg", q2));
+  }
+  var base64 = (blob) => new Promise((ok) => {
+    const f2 = new FileReader();
+    f2.onload = () => ok(f2.result.split(",")[1]);
+    f2.readAsDataURL(blob);
+  });
   var est;
   var tela = "entradas";
   var mes = hoje().slice(0, 7);
   var busca = "";
   var soFav = false;
   var fNota = false;
+  var fFoto = false;
+  var fAudio = false;
   var fHum = [];
   var fAt = [];
   var painel = false;
@@ -1970,12 +2012,17 @@
   async function exportarPasta() {
     const arq = { "estado.json": JSON.stringify(est, null, 1), "entradas.csv": paraCSV(est), "LEIAME_IA.md": LEIAME };
     for (const e of est.entradas) arq["entradas/" + nomeArquivo(e)] = entradaParaMarkdown(est, e);
+    const ids = [...midiaUsada()];
     if (!Capacitor.isNativePlatform()) {
       await entregar("estado.json", arq["estado.json"], "application/json");
       return "Baixei o estado.json (a pasta completa s\xF3 no celular).";
     }
     for (const [p, d] of Object.entries(arq)) await Filesystem.writeFile({ path: "DiarioIA/" + p, data: d, directory: Directory.Documents, encoding: Encoding.UTF8, recursive: true });
-    return `Gravei ${est.entradas.length} entradas em Documentos/DiarioIA`;
+    for (const id of ids) {
+      const m = await midiaGet(id);
+      if (m) await Filesystem.writeFile({ path: "DiarioIA/midia/" + id, data: await base64(m.blob), directory: Directory.Documents, recursive: true });
+    }
+    return `Gravei ${est.entradas.length} entradas e ${ids.length} arquivos de m\xEDdia em Documentos/DiarioIA`;
   }
   var LEIAME = `# Di\xE1rio \u2014 pacote para IA
 
@@ -2044,7 +2091,9 @@ Eventos de outros apps (WorkoutPro etc.) ficam em \`estado.json\` \u2192 \`event
       ),
       acts.length ? h("div", { class: "chips" }, acts) : null,
       esc,
-      e.nota ? h("p", { class: "nota" }, e.nota) : null
+      e.nota ? h("p", { class: "nota" }, e.nota) : null,
+      e.fotos?.length ? h("div", { class: "fotos" }, e.fotos.map((id, i) => foto(id, () => visor(e.fotos, i, e)))) : null,
+      e.audios?.length ? e.audios.map((id) => audio(id)) : null
     );
   }
   var tog = (arr, v) => arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v];
@@ -2058,7 +2107,13 @@ Eventos de outros apps (WorkoutPro etc.) ficam em \`estado.json\` \u2192 \`event
       } }, "Favoritas"), h("button", { class: "chip" + (fNota ? " sel" : ""), onclick: () => {
         fNota = !fNota;
         render();
-      } }, "Com nota")),
+      } }, "Com nota"), h("button", { class: "chip" + (fFoto ? " sel" : ""), onclick: () => {
+        fFoto = !fFoto;
+        render();
+      } }, "Com foto"), h("button", { class: "chip" + (fAudio ? " sel" : ""), onclick: () => {
+        fAudio = !fAudio;
+        render();
+      } }, "Com \xE1udio")),
       h("h3", {}, "Humor"),
       h("div", { class: "chips", style: { marginTop: 0 } }, est.humores.map((x) => h("button", { class: "chip" + (fHum.includes(x.id) ? " sel" : ""), style: { background: x.cor + "33", color: x.cor }, onclick: () => {
         fHum = tog(fHum, x.id);
@@ -2076,7 +2131,7 @@ Eventos de outros apps (WorkoutPro etc.) ficam em \`estado.json\` \u2192 \`event
         render();
       } }, nomeAtividade(est, id), ic("x", 12)))) : null,
       h("button", { class: "link", onclick: () => {
-        soFav = fNota = false;
+        soFav = fNota = fFoto = fAudio = false;
         fHum = [];
         fAt = [];
         busca = "";
@@ -2090,8 +2145,8 @@ Eventos de outros apps (WorkoutPro etc.) ficam em \`estado.json\` \u2192 \`event
     return h("section", { class: "como" }, h("b", {}, "Dias importantes"), prox.map((d) => h("div", { class: "linha" }, h("span", {}, d.nome), h("small", {}, textoDias(d)))));
   }
   function vEntradas() {
-    const lista = filtrar(est, ordenar(est.entradas), { texto: busca, fav: soFav, nota: fNota, humores: fHum, atividades: fAt });
-    const nFiltros = soFav + fNota + fHum.length + fAt.length;
+    const lista = filtrar(est, ordenar(est.entradas), { texto: busca, fav: soFav, nota: fNota, foto: fFoto, audio: fAudio, humores: fHum, atividades: fAt });
+    const nFiltros = soFav + fNota + fFoto + fAudio + fHum.length + fAt.length;
     const ult = ordenar(est.entradas)[0];
     const dias = ult ? Math.round((new Date(hoje()) - new Date(ult.data)) / 864e5) : null;
     const caixa = h("input", { type: "search", placeholder: "Buscar em notas e atividades\u2026", value: busca, oninput: (ev) => {
@@ -2119,6 +2174,123 @@ Eventos de outros apps (WorkoutPro etc.) ficam em \`estado.json\` \u2192 \`event
       lista.length ? h("p", { class: "muted" }, nFiltros || busca ? `${lista.length} de ${est.entradas.length} entradas` : null) : null,
       lista.length ? lista.map(cartao) : h("p", { class: "vazio" }, est.entradas.length ? "Nada encontrado." : "Nenhuma entrada ainda. Toque num rosto para come\xE7ar.")
     );
+  }
+  function foto(id, aoTocar) {
+    const i = h("img", { class: "thumb", alt: "Foto", onclick: aoTocar });
+    urlDe(id, true).then((u2) => u2 && (i.src = u2));
+    return i;
+  }
+  function audio(id) {
+    const a = h("audio", { controls: true, preload: "none", class: "audio" });
+    urlDe(id).then((u2) => u2 && (a.src = u2));
+    return a;
+  }
+  function addFoto(e, camera, redesenhar) {
+    const i = h("input", { type: "file", accept: "image/*", ...camera ? { capture: "environment" } : { multiple: true }, style: { display: "none" } });
+    i.addEventListener("change", async () => {
+      try {
+        for (const f2 of i.files) {
+          const id = uid("f") + ".jpg";
+          await midiaPut(id, { tipo: "foto", blob: await reduzir(f2, 1600, 0.85), thumb: await reduzir(f2, 320, 0.7), criada: Date.now() });
+          e.fotos = [...e.fotos || [], id];
+        }
+      } catch (err) {
+        aviso("N\xE3o consegui usar a foto: " + err.message);
+      }
+      i.remove();
+      redesenhar();
+    });
+    document.body.append(i);
+    i.click();
+  }
+  var gravando = null;
+  async function gravar(e, redesenhar) {
+    if (gravando) {
+      gravando.stop();
+      return;
+    }
+    try {
+      const fluxo = await navigator.mediaDevices.getUserMedia({ audio: true }), mr = new MediaRecorder(fluxo), partes = [], ini = Date.now();
+      mr.ondataavailable = (ev) => ev.data.size && partes.push(ev.data);
+      mr.onstop = async () => {
+        fluxo.getTracks().forEach((t) => t.stop());
+        gravando = null;
+        const tipo = (mr.mimeType || "audio/webm").split(";")[0], ext = { "audio/webm": "webm", "audio/ogg": "ogg", "audio/mp4": "m4a" }[tipo] || "webm";
+        const id = uid("v") + "." + ext;
+        await midiaPut(id, { tipo: "audio", blob: new Blob(partes, { type: tipo }), dur: Math.round((Date.now() - ini) / 1e3), criada: Date.now() });
+        e.audios = [...e.audios || [], id];
+        redesenhar();
+      };
+      mr.start();
+      gravando = mr;
+      redesenhar();
+    } catch (err) {
+      aviso("Microfone indispon\xEDvel: " + err.message);
+    }
+  }
+  function visor(ids, i, entrada) {
+    const v = h("div", { class: "visor" });
+    document.body.append(v);
+    const pintar = () => {
+      const img = h("img", { alt: "Foto" });
+      urlDe(ids[i]).then((u2) => u2 && (img.src = u2));
+      v.replaceChildren(
+        img,
+        h(
+          "div",
+          { class: "vbar" },
+          h("button", { class: "icone", "aria-label": "Anterior", disabled: i === 0, onclick: () => {
+            i--;
+            pintar();
+          } }, ic("esq", 24)),
+          h("small", {}, `${i + 1} / ${ids.length}`),
+          h("button", { class: "icone", "aria-label": "Pr\xF3xima", disabled: i === ids.length - 1, onclick: () => {
+            i++;
+            pintar();
+          } }, ic("dir", 24)),
+          entrada ? h("button", { onclick: () => {
+            v.remove();
+            editar(entrada);
+          } }, "Abrir entrada") : null
+        ),
+        h("button", { class: "icone vx", "aria-label": "Fechar", onclick: () => v.remove() }, ic("x", 24))
+      );
+    };
+    pintar();
+  }
+  function telaGaleria() {
+    sub("Galeria de fotos", () => {
+      var _a;
+      const itens = ordenar(est.entradas).flatMap((e) => (e.fotos || []).map((id) => ({ id, e })));
+      if (!itens.length) return h("p", { class: "vazio" }, "Nenhuma foto ainda. Adicione fotos ao registrar uma entrada.");
+      const meses = {};
+      for (const it of itens) (meses[_a = it.e.data.slice(0, 7)] || (meses[_a] = [])).push(it);
+      return Object.entries(meses).map(([ym, lst]) => h(
+        "section",
+        {},
+        h("h3", {}, `${MESES[+ym.slice(5) - 1]} ${ym.slice(0, 4)} \xB7 ${lst.length}`),
+        h("div", { class: "galeria" }, lst.map((it) => foto(it.id, () => visor(lst.map((x) => x.id), lst.indexOf(it), it.e))))
+      ));
+    });
+  }
+  async function backupMidia() {
+    const ids = [...midiaUsada()];
+    if (!ids.length) return aviso("N\xE3o h\xE1 fotos nem \xE1udios para guardar");
+    const itens = {};
+    for (const id of ids) {
+      const m = await midiaGet(id);
+      if (m) itens[id] = { tipo: m.tipo, mime: m.blob.type, dur: m.dur, dados: await base64(m.blob), thumb: m.thumb ? await base64(m.thumb) : null };
+    }
+    await entregar(`diario-midia-${hoje()}.json`, JSON.stringify({ schema: "diario.midia.v1", itens }), "application/json");
+  }
+  async function restaurarMidia(o) {
+    const bl = async (b64, tipo) => new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type: tipo });
+    let n = 0;
+    for (const [id, m] of Object.entries(o.itens || {})) {
+      await midiaPut(id, { tipo: m.tipo, blob: await bl(m.dados, m.mime), thumb: m.thumb ? await bl(m.thumb, "image/jpeg") : void 0, dur: m.dur, criada: Date.now() });
+      n++;
+    }
+    return n;
   }
   function editar(orig, humorIni, dataIni) {
     const e = orig ? structuredClone(orig) : { data: dataIni || hoje(), hora: agora(), humor: humorIni || null, atividades: [], escalas: {}, nota: "" };
@@ -2178,6 +2350,26 @@ Eventos de outros apps (WorkoutPro etc.) ficam em \`estado.json\` \u2192 \`event
               desenhar();
             } }, "+ " + m.nome))) : null,
             h("textarea", { rows: 8, placeholder: "Escreva ou dite o que quiser\u2026", oninput: (ev) => e.nota = ev.target.value }, e.nota)
+          ),
+          h(
+            "section",
+            {},
+            h("h3", {}, "Fotos"),
+            e.fotos?.length ? h("div", { class: "fotos" }, e.fotos.map((id, i) => h("div", { class: "fx" }, foto(id, () => visor(e.fotos, i)), h("button", { class: "icone rm", "aria-label": "Remover foto", onclick: () => {
+              e.fotos = e.fotos.filter((x) => x !== id);
+              desenhar();
+            } }, ic("x", 14))))) : null,
+            h("div", { class: "dir", style: { marginTop: "8px" } }, h("button", { onclick: () => addFoto(e, true, desenhar) }, "Tirar foto"), h("button", { onclick: () => addFoto(e, false, desenhar) }, "Da galeria"))
+          ),
+          h(
+            "section",
+            {},
+            h("h3", {}, "Nota de voz"),
+            e.audios?.map((id) => h("div", { class: "fx audiox" }, audio(id), h("button", { class: "icone", "aria-label": "Remover \xE1udio", onclick: () => {
+              e.audios = e.audios.filter((x) => x !== id);
+              desenhar();
+            } }, ic("x", 14)))),
+            h("button", { class: gravando ? "perigo" : "", style: { marginTop: "8px" }, onclick: () => gravar(e, desenhar) }, gravando ? "Parar grava\xE7\xE3o" : "Gravar")
           )
         ),
         h(
@@ -2281,6 +2473,7 @@ Eventos de outros apps (WorkoutPro etc.) ficam em \`estado.json\` \u2192 \`event
       item("Metas", est.metas.length ? `${est.metas.length} ativas` : "sequ\xEAncias e desafios", telaMetas),
       item("Conquistas", `${conquistas(est).reduce((s2, c) => s2 + c.nivel, 0)} estrelas`, telaConquistas),
       item("Relat\xF3rios", "semana e m\xEAs, com compara\xE7\xE3o", telaRelatorios),
+      item("Galeria de fotos", `${est.entradas.reduce((n, e) => n + (e.fotos?.length || 0), 0)} fotos`, telaGaleria),
       item("Mem\xF3rias", "o que aconteceu antes", telaMemorias),
       item("Dias importantes", est.dias.length ? `${est.dias.length} marcados` : "contagem regressiva", telaDias),
       item("Estat\xEDsticas do ano", "mapa do ano e meses", telaAno),
@@ -2289,6 +2482,7 @@ Eventos de outros apps (WorkoutPro etc.) ficam em \`estado.json\` \u2192 \`event
       item("Editar escalas", `${est.escalas.length} escalas`, telaEscalas),
       item("Editar humores", `${est.humores.length} humores`, telaHumores),
       item("Modelos de escrita", `${est.modelos.length}`, telaModelos),
+      item("Bloqueio por PIN", est.config.pin ? "ligado" : "desligado", telaPin),
       item("Lembrete di\xE1rio", est.config.lembrete || "desligado", telaLembrete),
       h("h4", {}, "Dados (ficam s\xF3 no seu celular)"),
       item("Verificar atualiza\xE7\xE3o", "vers\xE3o " + (window.DIARIO_VERSAO || "?"), async () => {
@@ -2301,6 +2495,7 @@ Eventos de outros apps (WorkoutPro etc.) ficam em \`estado.json\` \u2192 \`event
       }),
       item("Exportar pasta para IA / Obsidian", "entradas .md + estado.json + CSV", async () => aviso(await exportarPasta().catch((x) => "Erro: " + x.message))),
       item("Backup completo (JSON)", "compartilhar arquivo", () => entregar(`diario-backup-${hoje()}.json`, JSON.stringify(est), "application/json")),
+      item("Backup de fotos e \xE1udio", "arquivo separado (pode ser grande)", backupMidia),
       item("Exportar CSV", "mesmo layout do Daylio", () => entregar(`diario-${hoje()}.csv`, paraCSV(est), "text/csv")),
       item("Importar CSV do Daylio", "n\xE3o duplica (data+hora)", () => pedirArquivo(".csv,text/csv", async (t) => {
         const r = importarCSV(est, t);
@@ -2308,8 +2503,12 @@ Eventos de outros apps (WorkoutPro etc.) ficam em \`estado.json\` \u2192 \`event
         render();
         aviso(`${r.lidas} lidas, ${r.novas} novas`);
       })),
-      item("Restaurar backup (JSON)", "junta ou substitui", () => pedirArquivo(".json", async (t) => {
+      item("Restaurar backup (JSON)", "dados ou m\xEDdia; junta ou substitui", () => pedirArquivo(".json", async (t) => {
         const o = JSON.parse(t);
+        if (o.schema === "diario.midia.v1") {
+          const n = await restaurarMidia(o);
+          return aviso(`${n} arquivos de m\xEDdia restaurados`);
+        }
         est = importarJSON(est, o, confirm("Substituir TUDO pelo backup?\nOK = substituir \xB7 Cancelar = s\xF3 juntar") ? "substituir" : "juntar");
         await salvar();
         render();
@@ -2781,12 +2980,84 @@ ${e.atividades.map((a) => nomeAtividade(est, a)).join(", ")}${e.nota ? "\n\n" + 
       ];
     });
   }
+  var falhas = 0;
+  var bloqueadoAte = 0;
+  var saiuEm = 0;
+  function travar() {
+    const cfg = est?.config?.pin;
+    if (!cfg || document.querySelector(".trava")) return;
+    let dig = "";
+    const t = h("div", { class: "trava" }), msg = h("p", { class: "muted" }, "Digite seu PIN"), pontos = h("div", { class: "pontos" });
+    const pintar = () => pontos.replaceChildren(...Array.from({ length: cfg.len }, (_, i) => h("i", { class: i < dig.length ? "on" : "" })));
+    const tecla = async (d) => {
+      if (Date.now() < bloqueadoAte) return msg.textContent = `Aguarde ${Math.ceil((bloqueadoAte - Date.now()) / 1e3)} s`;
+      if (d === "x") dig = dig.slice(0, -1);
+      else if (dig.length < cfg.len) dig += d;
+      pintar();
+      if (dig.length < cfg.len) return;
+      if (await conferirPin(cfg, dig)) {
+        falhas = 0;
+        t.remove();
+        return;
+      }
+      dig = "";
+      falhas++;
+      pintar();
+      msg.textContent = "PIN incorreto";
+      if (falhas >= 5) {
+        bloqueadoAte = Date.now() + 3e4;
+        falhas = 0;
+        msg.textContent = "Muitas tentativas. Aguarde 30 s";
+      }
+    };
+    t.append(h("h1", {}, "Di\xE1rio"), msg, pontos, h("div", { class: "teclado" }, ["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "x"].map((d) => d === "" ? h("i") : h("button", { "aria-label": d === "x" ? "Apagar" : d, onclick: () => tecla(d) }, d === "x" ? ic("esq", 20) : d))));
+    pintar();
+    document.body.append(t);
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) saiuEm = Date.now();
+    else if (est?.config?.pin && Date.now() - saiuEm > 3e4) travar();
+  });
+  function telaPin() {
+    sub("Bloqueio por PIN", (redo) => {
+      const cfg = est.config.pin, campo = (ph) => h("input", { type: "password", inputmode: "numeric", maxlength: 6, placeholder: ph, autocomplete: "off" });
+      const atual = campo("PIN atual"), novo = campo("Novo PIN (4 a 6 n\xFAmeros)"), conf = campo("Repita o novo PIN");
+      return [
+        h("p", { class: "muted" }, "O PIN trava a tela do app ao abrir e depois de 30 segundos fora dele. Ele protege contra quem pegar seu celular desbloqueado, mas n\xE3o criptografa os dados guardados."),
+        cfg ? atual : null,
+        novo,
+        conf,
+        h("button", { class: "primario", onclick: async () => {
+          try {
+            if (cfg && !await conferirPin(cfg, atual.value)) return aviso("PIN atual incorreto");
+            if (novo.value !== conf.value) return aviso("Os dois PINs n\xE3o s\xE3o iguais");
+            est.config.pin = await criarPin(novo.value);
+            await salvar();
+            aviso("PIN salvo");
+            redo();
+          } catch (err) {
+            aviso(err.message);
+          }
+        } }, cfg ? "Trocar PIN" : "Ligar PIN"),
+        cfg ? h("button", { class: "perigo", style: { marginTop: "12px", width: "100%" }, onclick: async () => {
+          if (!await conferirPin(cfg, atual.value)) return aviso("Digite o PIN atual para remover");
+          est.config.pin = null;
+          await salvar();
+          aviso("PIN removido");
+          redo();
+        } }, "Remover PIN") : null
+      ];
+    });
+  }
   (async () => {
     est = await lerDB() || estadoInicial();
     if (!est.eventos) est.eventos = [];
     est.metas || (est.metas = []);
     est.dias || (est.dias = []);
+    const usadas = midiaUsada();
+    for (const k of await midiaChaves()) if (!usadas.has(k)) await midiaDel(k);
     render();
+    travar();
     window.DiarioOk?.();
   })();
 })();
